@@ -23,6 +23,22 @@ _**WARNING:** This package is in an early general availability state. This means
 3. Run your server as usual, e.g. using `cds watch`.
 > The runtime will serve all annotated services via GraphQL at the default configured endpoint.
 
+## GraphiQL
+
+In development, a [GraphiQL](https://github.com/graphql/graphiql) IDE is served at the GraphQL endpoint for `GET` requests without a `query` parameter. Like the CAP index page, it is disabled in production (`NODE_ENV=production` or `CDS_ENV=prod`). To enable it in production anyway, or to disable it in development, set the `graphiql` option:
+
+```json
+{
+  "cds": {
+    "protocols": {
+      "graphql": { "graphiql": true }
+    }
+  }
+}
+```
+
+GraphiQL loads its assets from `unpkg.com` with pinned versions and subresource integrity, and its page is served with a restrictive, nonce-based Content Security Policy.
+
 ## Limitations
 
 - **Actions** and functions are not yet supported.
