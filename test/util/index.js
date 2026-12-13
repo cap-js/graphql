@@ -34,4 +34,25 @@ const fakeInfoObject = (document, schema, parentTypeName, variables) => {
  */
 const gql = String.raw
 
-module.exports = { SCHEMAS_DIR, fakeInfoObject, gql }
+/**
+ * Query documents for testing query limits against the bookshop-graphql model.
+ * Uses the self-referencing to-one association Genres.parent, so arbitrarily deep documents are valid.
+ */
+const limitsQueries = {
+  // Each fragment selects the next fragment twice under different aliases,
+  // so the expanded document contains 2^levels paths while the document itself grows linearly
+  fragmentBomb: levels => {
+    let query = '{ AdminService { Genres { nodes { ...F0 } } } }\n'
+    for (let i = 0; i < levels; i++)
+      query += `fragment F${i} on AdminService_Genres { a: parent { ...F${i + 1} } b: parent { ...F${i + 1} } }\n`
+    return query + `fragment F${levels} on AdminService_Genres { ID }`
+  },
+  // AdminService, Genres, nodes and ID account for 4 levels of depth
+  nested: depth =>
+    `{ AdminService { Genres { nodes { ${'parent { '.repeat(depth - 4)}ID${' }'.repeat(depth - 4)} } } } }`,
+  // Each alias reads the entity separately
+  aliases: count =>
+    `{ AdminService { ${Array.from({ length: count }, (_, i) => `a${i}: Genres(top: 1) { nodes { ID } }`).join(' ')} } }`
+}
+
+module.exports = { SCHEMAS_DIR, fakeInfoObject, gql, limitsQueries }

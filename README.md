@@ -23,6 +23,36 @@ _**WARNING:** This package is in an early general availability state. This means
 3. Run your server as usual, e.g. using `cds watch`.
 > The runtime will serve all annotated services via GraphQL at the default configured endpoint.
 
+## Query Limits
+
+To protect the server from expensive queries, the GraphQL adapter rejects queries that exceed the following limits with a validation error, before any of the query is executed:
+
+| Limit | Default | Description |
+|---|---|---|
+| `depth` | `20` | Maximum nesting depth of fields. Fragment spreads and inline fragments do not add depth themselves, but count with the depth of the fields they contain. |
+| `aliases` | `100` | Maximum number of aliased fields, counted after fragments are expanded. Every aliased entity is read separately. |
+| `fields` | `1000` | Maximum number of fields, counted after fragments are expanded, i.e. a fragment's fields count once for every spread. Prevents small documents from expanding to huge queries through nested fragments. |
+
+The defaults leave room for the standard introspection query, which has a depth of 15 and about 230 fields.
+You can adjust each limit, or disable it by setting it to `false`:
+
+```jsonc
+{
+  "cds": {
+    "protocols": {
+      "graphql": {
+        "limits": {
+          "depth": 25,
+          "aliases": false // disable this limit
+        }
+      }
+    }
+  }
+}
+```
+
+Limits that are not configured keep their default. Setting `"limits": false` disables all limits, which is not recommended for endpoints that are reachable by untrusted clients.
+
 ## Limitations
 
 - **Actions** and functions are not yet supported.
