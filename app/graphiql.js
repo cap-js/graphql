@@ -26,6 +26,8 @@ router.get('/', (req, res, next) => {
   if (req.query.query) return next()
   const nonce = crypto.randomBytes(16).toString('base64')
   res.set({
+    // The body embeds a per-response nonce, so a shared cache must never serve it to another client
+    'Cache-Control': 'no-store',
     'Content-Security-Policy': contentSecurityPolicy(nonce),
     'X-Frame-Options': 'DENY',
     'X-Content-Type-Options': 'nosniff',

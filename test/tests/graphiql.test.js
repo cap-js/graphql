@@ -42,6 +42,7 @@ describe('graphql - GraphiQL', () => {
       expect(response.headers['x-frame-options']).toBe('DENY')
       expect(response.headers['x-content-type-options']).toBe('nosniff')
       expect(response.headers['referrer-policy']).toBe('no-referrer')
+      expect(response.headers['cache-control']).toBe('no-store')
     })
 
     test('every script and style element is bound to a fresh nonce per response', async () => {
@@ -192,6 +193,11 @@ describe('graphql - GraphiQL', () => {
         name: 'GraphiQL',
         title: 'Show in GraphiQL'
       })
+    })
+
+    test('GraphiQL enablement does not throw without options', () => {
+      const { isGraphiQLEnabled } = require('../../lib/utils')
+      expect(isGraphiQLEnabled(undefined)).toBe(true)
     })
 
     test('link provider is not registered when GraphiQL is disabled', () => {
