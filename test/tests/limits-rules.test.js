@@ -8,7 +8,8 @@ describe('graphql - query limits rules', () => {
     resolveLimits,
     getValidationRules,
     MaxFieldsRule,
-    createSelectionSetAnalyzer
+    createSelectionSetAnalyzer,
+    assertWithinLimits
   } = require('../../lib/limits')
   const enrich = require('../../lib/resolvers/parse/ast/enrich')
   const { models } = require('../resources')
@@ -22,12 +23,14 @@ describe('graphql - query limits rules', () => {
     bookshopSchema = cds.compile(csn).to.gql({ as: 'object' })
   })
 
-  const _analyze = query => {
+  const _fragments = document =>
+    Object.fromEntries(document.definitions.filter(d => d.kind === 'FragmentDefinition').map(f => [f.name.value, f]))
+
+  const _analyze = (query, getFragment) => {
     const document = parse(query)
-    const fragments = Object.fromEntries(
-      document.definitions.filter(d => d.kind === 'FragmentDefinition').map(f => [f.name.value, f])
-    )
-    return createSelectionSetAnalyzer(name => fragments[name])(document.definitions[0].selectionSet)
+    const fragments = _fragments(document)
+    getFragment ??= name => fragments[name]
+    return createSelectionSetAnalyzer(getFragment)(document.definitions[0].selectionSet)
   }
 
   describe('configuration', () => {
@@ -51,10 +54,32 @@ describe('graphql - query limits rules', () => {
       expect(getValidationRules(resolveLimits(false))).toEqual([])
     })
 
-    test('invalid limits are rejected instead of silently disabling the limit', () => {
-      expect(() => resolveLimits({ depth: 'deep' })).toThrow(/cds\.protocols\.graphql\.limits\.depth/)
-      expect(() => resolveLimits({ fields: -1 })).toThrow(/positive integer or false/)
-      expect(() => resolveLimits({ aliases: true })).toThrow(/positive integer or false/)
+    test('null limits configuration applies the defaults', () => {
+      expect(resolveLimits(null)).toEqual(DEFAULT_LIMITS)
+      expect(resolveLimits({})).toEqual(DEFAULT_LIMITS)
+    })
+
+    // Only false disables a limit, so values like 0 or null cannot switch off a limit by accident
+    test.each([0, null, -1, 1.5, '50', 'deep', true, NaN, Infinity, {}, []])(
+      'invalid limit value %p is rejected instead of silently disabling the limit',
+      value => {
+        for (const name of ['depth', 'aliases', 'fields'])
+          expect(() => resolveLimits({ [name]: value })).toThrow(
+            new RegExp(`for cds\\.protocols\\.graphql\\.limits\\.${name}, expected a positive integer or false`)
+          )
+      }
+    )
+
+    test('unknown limits are rejected with the list of valid limits', () => {
+      expect(() => resolveLimits({ detph: 50 })).toThrow(
+        'Unknown limit cds.protocols.graphql.limits.detph, expected any of the keys depth, aliases, fields'
+      )
+    })
+
+    test.each([true, 'off', 0, 100, []])('invalid limits configuration %p is rejected', value => {
+      expect(() => resolveLimits(value)).toThrow(
+        /for cds\.protocols\.graphql\.limits, expected false or an object with any of the keys depth, aliases, fields/
+      )
     })
   })
 
@@ -88,7 +113,7 @@ describe('graphql - query limits rules', () => {
       expect(result).toEqual({ depth: 5, fields: 6, aliases: 2 })
     })
 
-    test('fragment cycles do not prevent termination', () => {
+    test('fragment cycles do not prevent termination of the analysis', () => {
       const result = _analyze(gql`
         {
           ...A
@@ -117,20 +142,24 @@ describe('graphql - query limits rules', () => {
       expect(_analyze(query)).toEqual({ depth: 5001, fields: 5001, aliases: 0 })
     })
 
-    test('exponential fragment expansion is computed in linear time', () => {
-      const start = performance.now()
-      const result = _analyze(limitsQueries.fragmentBomb(50))
-      expect(performance.now() - start).toBeLessThan(100)
+    test('exponential fragment expansion is computed with work linear in the document size', () => {
+      const query = limitsQueries.fragmentBomb(50)
+      const fragments = _fragments(parse(query))
+      let lookups = 0
+      const result = _analyze(query, name => (lookups++, fragments[name]))
       expect(result.fields).toBeGreaterThan(2 ** 50)
+      // Every fragment spread is resolved once when its selection set is entered and once when it is combined,
+      // whereas expanding the document would resolve 2^50 spreads
+      const spreads = query.match(/\.\.\.F/g).length
+      expect(lookups).toBeLessThanOrEqual(2 * spreads)
     })
   })
 
   describe('validation rules', () => {
     test('field limit alone rejects a fragment bomb', () => {
+      // Expanding 2^30 paths would not finish within the test timeout
       const document = parse(limitsQueries.fragmentBomb(30))
-      const start = performance.now()
       const errors = validate(bookshopSchema, document, [MaxFieldsRule(1000)])
-      expect(performance.now() - start).toBeLessThan(500)
       expect(errors).toHaveLength(1)
       expect(errors[0].message).toMatch(/maximum of 1000 fields after fragment expansion/)
     })
@@ -149,13 +178,34 @@ describe('graphql - query limits rules', () => {
 
   describe('adapter guard for documents that bypassed validation', () => {
     test('fragment expansion beyond the limits throws before the document is expanded', () => {
+      // Expanding 2^30 paths would not finish within the test timeout
       const info = fakeInfoObject(parse(limitsQueries.fragmentBomb(30)), bookshopSchema, 'Query')
-      const start = performance.now()
       expect(() => enrich(info)).toThrow(GraphQLError)
       expect(() => enrich(info, { aliases: 100 })).toThrow(/maximum of 100 aliases/)
       expect(() => enrich(info, { fields: 1000 })).toThrow(/maximum of 1000 fields after fragment expansion/)
       expect(() => enrich(info, { depth: 20 })).toThrow(/maximum depth of 20 \(found 34\)/)
-      expect(performance.now() - start).toBeLessThan(500)
+    })
+
+    // Validation reports fragment cycles, but the guard also covers documents that skipped it,
+    // where substituting a cyclic fragment would recurse without end
+    test.each([
+      ['direct', 'fragment Loop on AdminService_Genres { parent { ...Loop } }', 'Loop'],
+      ['self', 'fragment Loop on AdminService_Genres { ID ...Loop }', 'Loop'],
+      [
+        'indirect',
+        'fragment Loop on AdminService_Genres { parent { ...Other } } fragment Other on AdminService_Genres { ID parent { ...Loop } }',
+        'Loop'
+      ]
+    ])('%s fragment cycle is rejected', (_, fragments, name) => {
+      const document = parse(`{ AdminService { Genres { nodes { ...Loop } } } } ${fragments}`)
+      const info = fakeInfoObject(document, bookshopSchema, 'Query')
+      const message = `Query contains a cycle of fragment spreads through fragment "${name}".`
+      expect(() => assertWithinLimits(info.fieldNodes, info.fragments, DEFAULT_LIMITS)).toThrow(
+        new GraphQLError(message)
+      )
+      // Also when all limits are disabled, as the cycle would still prevent termination
+      expect(() => assertWithinLimits(info.fieldNodes, info.fragments, {})).toThrow(message)
+      expect(() => enrich(info, {})).toThrow(message)
     })
 
     test('documents within the limits are expanded', () => {

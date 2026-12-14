@@ -19,12 +19,10 @@ describe('graphql - query limits with default configuration', () => {
     dbQueries = 0
   })
 
-  test('fragment bomb is rejected quickly without reaching the database', async () => {
-    // Expands to 2^12 paths, which used to block the server for minutes
+  test('fragment bomb is rejected without reaching the database', async () => {
+    // Expands to 2^12 paths, enough to block the server for minutes if the document was expanded
     const query = limitsQueries.fragmentBomb(12)
-    const start = performance.now()
     const response = await POST('/graphql', { query })
-    const duration = performance.now() - start
 
     expect(response.data).toEqual({
       errors: expect.arrayContaining([
@@ -42,7 +40,6 @@ describe('graphql - query limits with default configuration', () => {
     })
     expect(response.data.data).toBeUndefined()
     expect(dbQueries).toBe(0)
-    expect(duration).toBeLessThan(500)
   })
 
   test('limit violation is a validation error with status 400 for graphql-response+json', async () => {

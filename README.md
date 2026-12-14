@@ -52,6 +52,7 @@ You can adjust each limit, or disable it by setting it to `false`:
 ```
 
 Limits that are not configured keep their default. Setting `"limits": false` disables all limits, which is not recommended for endpoints that are reachable by untrusted clients.
+Only `false` disables a limit. Other values that are not positive integers, such as `0` or `null`, and unknown limit names cause an error at server startup.
 
 ## Limitations
 
