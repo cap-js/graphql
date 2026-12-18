@@ -54,6 +54,22 @@ You can adjust each limit, or disable it by setting it to `false`:
 Limits that are not configured keep their default. Setting `"limits": false` disables all limits, which is not recommended for endpoints that are reachable by untrusted clients.
 Only `false` disables a limit. Other values that are not positive integers, such as `0` or `null`, and unknown limit names cause an error at server startup.
 
+## GraphiQL
+
+In development, a [GraphiQL](https://github.com/graphql/graphiql) IDE is served at the GraphQL endpoint for `GET` requests without a `query` parameter. Like the CAP index page, it is disabled in production (`NODE_ENV=production`, or a `production` or `prod` profile in `CDS_ENV`). To enable it in production anyway, or to disable it in development, set the `graphiql` option:
+
+```json
+{
+  "cds": {
+    "protocols": {
+      "graphql": { "graphiql": true }
+    }
+  }
+}
+```
+
+GraphiQL loads its assets from `unpkg.com` with pinned versions and subresource integrity, and its page is served with a restrictive, nonce-based Content Security Policy.
+
 ## Limitations
 
 - **Actions** and functions are not yet supported.

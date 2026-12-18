@@ -1,7 +1,7 @@
 <!doctype html>
 <html>
   <head>
-    <style>
+    <style nonce="{{nonce}}">
       body {
         height: 100%;
         margin: 0;
@@ -14,20 +14,55 @@
       }
     </style>
 
-    <link rel="stylesheet" href="https://unpkg.com/graphiql@3/graphiql.min.css" />
-    <link rel="stylesheet" href="https://unpkg.com/@graphiql/plugin-explorer@3/dist/style.css" />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/graphiql@3.9.0/graphiql.min.css"
+      integrity="sha384-QMux00XgRtwRLSYIY3kw2rj1ovk5AuuliAchk+HSQbqdbGFnz9GYuqIlOqxhwCE2"
+      crossorigin="anonymous"
+      nonce="{{nonce}}"
+    />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/@graphiql/plugin-explorer@3.2.6/dist/style.css"
+      integrity="sha384-YN9MumWidbWKuNj8VfH5ggrFvm9YqAoIOMnKYpeGL3dr7Eg1qnQ+SAqSthdNZCjz"
+      crossorigin="anonymous"
+      nonce="{{nonce}}"
+    />
   </head>
 
   <body>
     <div id="graphiql">Loading GraphiQL...</div>
 
-    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script
+      src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"
+      integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z"
+      crossorigin="anonymous"
+      nonce="{{nonce}}"
+    ></script>
+    <script
+      src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"
+      integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1"
+      crossorigin="anonymous"
+      nonce="{{nonce}}"
+    ></script>
 
-    <script crossorigin src="https://unpkg.com/graphiql@3/graphiql.min.js"></script>
-    <script crossorigin src="https://unpkg.com/@graphiql/plugin-explorer@3/dist/index.umd.js"></script>
+    <script
+      src="https://unpkg.com/graphiql@3.9.0/graphiql.min.js"
+      integrity="sha384-8NGfVj4CVlqHajlZj+bPJT4thxPMHMJYn7DWK2CvtopLd02E7qsPHazniBYvVjOO"
+      crossorigin="anonymous"
+      nonce="{{nonce}}"
+    ></script>
+    <script
+      src="https://unpkg.com/@graphiql/plugin-explorer@3.2.6/dist/index.umd.js"
+      integrity="sha384-5p6hGdlOTvUy6Wf0GauxCz+xM9YB/YYvcGG+bf9msr2eyd+KVIxgRkepHgUijedJ"
+      crossorigin="anonymous"
+      nonce="{{nonce}}"
+    ></script>
 
-    <script>
+    <script nonce="{{nonce}}">
+      // GraphiQL injects style elements at runtime (e.g. for dialogs) and tags them with this nonce
+      window.__webpack_nonce__ = document.currentScript.nonce
+
       const fetcher = GraphiQL.createFetcher({ url: '' })
 
       function GraphiQLWithExplorer() {

@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behavior change:** GraphiQL is now disabled by default in production (`NODE_ENV=production` or a `production`/`prod` profile in `CDS_ENV`, e.g. `CDS_ENV=prod,hybrid`), aligned with the CAP index page. Set `cds.protocols.graphql.graphiql: true` to enable it in production.
+- GraphiQL assets are loaded with exact versions and subresource integrity hashes
+- GraphiQL page is served with a restrictive, nonce-based `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and `Cache-Control: no-store`
+- GraphiQL link in service index HTML page is omitted if GraphiQL is disabled
+
 ### Fixed
 
 - Unbounded processing time and memory usage for small queries that expand to exponentially many fields through nested fragment spreads
