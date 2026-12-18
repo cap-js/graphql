@@ -5,27 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Version 0.15.0 - tbd
+## Version 0.15.0 - 2026-12-18
 
 ### Added
 
-- GraphiQL link to service index HTML page for GraphQL endpoints
-- Allow usage of express 5
-- Allow usage of GraphQL 17
-- Query limits that reject queries exceeding a maximum depth (default `20`), a maximum number of aliases (default `100`) or a maximum number of fields after fragment expansion (default `1000`) with a validation error. The limits can be adjusted or disabled with `false` via `cds.protocols.graphql.limits.depth`, `cds.protocols.graphql.limits.aliases` and `cds.protocols.graphql.limits.fields`, or all at once with `cds.protocols.graphql.limits: false`. Invalid limit values and unknown limit names are rejected at server startup.
+- Query limits that reject queries with a validation error if they exceed:
+  - a maximum depth (`cds.protocols.graphql.limits.depth`, default `20`)
+  - a maximum number of aliases (`cds.protocols.graphql.limits.aliases`, default `100`)
+  - a maximum number of fields after fragment expansion (`cds.protocols.graphql.limits.fields`, default `1000`)
+
+  Set a limit to `false` to disable it, or `cds.protocols.graphql.limits: false` to disable all limits. Invalid values and unknown limit names are rejected at server startup.
+- GraphiQL link on the service index page for GraphQL endpoints, omitted if GraphiQL is disabled
+- Support for express 5
+- Support for GraphQL 17
+- Support for streamlined results of create, update and delete operations, i.e., results with `affectedRows`
 
 ### Changed
 
-- **Behavior change:** GraphiQL is now disabled by default in production (`NODE_ENV=production` or a `production`/`prod` profile in `CDS_ENV`, e.g. `CDS_ENV=prod,hybrid`), aligned with the CAP index page. Set `cds.protocols.graphql.graphiql: true` to enable it in production.
+- **Behavior change:** GraphiQL is disabled by default in production (`NODE_ENV=production` or a `production`/`prod` profile in `CDS_ENV`, e.g. `CDS_ENV=prod,hybrid`), aligned with the CAP index page. Set `cds.protocols.graphql.graphiql: true` to enable it in production.
 - GraphiQL assets are loaded with exact versions and subresource integrity hashes
-- GraphiQL page is served with a restrictive, nonce-based `Content-Security-Policy`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and `Cache-Control: no-store`
-- GraphiQL link in service index HTML page is omitted if GraphiQL is disabled
+- GraphiQL page is served with a restrictive, nonce-based `Content-Security-Policy`, as well as `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and `Cache-Control: no-store` headers
 
 ### Fixed
 
 - Unbounded processing time and memory usage for small queries that expand to exponentially many fields through nested fragment spreads
-
-### Removed
 
 ## Version 0.14.0 - 2025-10-24
 
