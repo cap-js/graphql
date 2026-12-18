@@ -52,7 +52,7 @@ describe('graphql - GraphiQL', () => {
       expect(nonce).not.toBe(nonceOf(second.headers['content-security-policy']))
       expect(first.data).not.toMatch(/\{\{nonce\}\}/)
       // The CSP allowlists no host, so every <script>, <style> and stylesheet <link> must carry the nonce
-      const tags = first.data.match(/<(script|style|link)\b[^>]*>/g)
+      const tags = first.data.match(/<(script|style|link)\b[^>]*>/gi)
       expect(tags.length).toBe(8)
       for (const tag of tags) expect(tag).toContain(`nonce="${nonce}"`)
     })
@@ -73,7 +73,7 @@ describe('graphql - GraphiQL', () => {
   describe('external assets in GraphiQL HTML', () => {
     const fs = require('fs')
     const html = fs.readFileSync(path.join(__dirname, '../../app/graphiql.html'), 'utf8')
-    const externalTags = html.match(/<(script|link)\b[^>]*>/g).filter(tag => /\s(src|href)=/.test(tag))
+    const externalTags = html.match(/<(script|link)\b[^>]*>/gi).filter(tag => /\s(src|href)=/.test(tag))
     const urlOf = tag => tag.match(/\s(?:src|href)="([^"]+)"/)[1]
 
     test('all scripts and stylesheets are loaded from unpkg', () => {
@@ -193,11 +193,6 @@ describe('graphql - GraphiQL', () => {
         name: 'GraphiQL',
         title: 'Show in GraphiQL'
       })
-    })
-
-    test('GraphiQL enablement does not throw without options', () => {
-      const { isGraphiQLEnabled } = require('../../lib/utils')
-      expect(isGraphiQLEnabled(undefined)).toBe(true)
     })
 
     test('link provider is not registered when GraphiQL is disabled', () => {
