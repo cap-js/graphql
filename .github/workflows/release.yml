@@ -8,22 +8,35 @@ on:
     branches: [ release ]
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
 
+  # Installs and runs third-party code, so it must not hold publish credentials.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+    - run: npm ci --ignore-scripts
+    - run: npm test
+
+  # Holds the OIDC token: installs no dependencies and runs no tests.
   publish-npm:
+    needs: test
     runs-on: ubuntu-latest
     environment: npm
+    permissions:
+      contents: write
+      id-token: write
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
         node-version: 24
         registry-url: https://registry.npmjs.org/
-    - run: npm i
-    - run: npm test
     - name: get-version
       id: package-version
       uses: martinbeentjes/npm-get-version-action@3cf273023a0dda27efcd3164bdfb51908dd46a5b # v1.3.1
@@ -37,4 +50,4 @@ jobs:
       with:
         tag: 'v${{ steps.package-version.outputs.current-version }}'
         body: '${{ steps.parse-changelog.outputs.body }}'
-    - run: npm publish --access public --provenance
+    - run: npm publish --access public --provenance --ignore-scripts
