@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GraphiQL link to service index HTML page for GraphQL endpoints
 - Allow usage of express 5
 - Allow usage of GraphQL 17
+- Query limits that reject queries exceeding a maximum depth (default `20`), a maximum number of aliases (default `100`) or a maximum number of fields after fragment expansion (default `1000`) with a validation error. The limits can be adjusted or disabled with `false` via `cds.protocols.graphql.limits.depth`, `cds.protocols.graphql.limits.aliases` and `cds.protocols.graphql.limits.fields`, or all at once with `cds.protocols.graphql.limits: false`. Invalid limit values and unknown limit names are rejected at server startup.
 
 ### Changed
 
@@ -21,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GraphiQL link in service index HTML page is omitted if GraphiQL is disabled
 
 ### Fixed
+
+- Unbounded processing time and memory usage for small queries that expand to exponentially many fields through nested fragment spreads
 
 ### Removed
 
