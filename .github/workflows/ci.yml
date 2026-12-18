@@ -17,8 +17,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [22.x]  # see https://nodejs.org/en/about/releases/
+        node-version: [24.x, 22.x]  # see https://nodejs.org/en/about/releases/
+        cds-version: [10, 9]
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Use Node.js ${{ matrix.node-version }}
@@ -27,4 +29,10 @@ jobs:
         node-version: ${{ matrix.node-version }}
         cache: 'npm'
     - run: npm ci --ignore-scripts
+    # The lockfile pins cds 10; @cap-js/sqlite 2 needs the native better-sqlite3 binary built explicitly
+    - if: matrix.cds-version == 9
+      run: |
+        npm i -f --ignore-scripts @sap/cds@9 @cap-js/sqlite@2
+        npm explore better-sqlite3 -- npm run install
+    - run: npm ls @sap/cds @cap-js/sqlite
     - run: npm test
