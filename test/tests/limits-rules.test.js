@@ -76,6 +76,21 @@ describe('graphql - query limits rules', () => {
       )
     })
 
+    // Inherited Object.prototype members must not pass as known limits, they would never be enforced
+    test.each(['toString', 'constructor', 'hasOwnProperty', 'valueOf'])(
+      'prototype key %p is rejected as unknown limit',
+      name => {
+        expect(() => resolveLimits({ [name]: 1 })).toThrow(`Unknown limit cds.protocols.graphql.limits.${name}`)
+        expect(() => resolveLimits({ [name]: false })).toThrow(`Unknown limit cds.protocols.graphql.limits.${name}`)
+      }
+    )
+
+    test('__proto__ key from a JSON configuration is rejected as unknown limit', () => {
+      expect(() => resolveLimits(JSON.parse('{"__proto__": 1}'))).toThrow(
+        'Unknown limit cds.protocols.graphql.limits.__proto__'
+      )
+    })
+
     test.each([true, 'off', 0, 100, []])('invalid limits configuration %p is rejected', value => {
       expect(() => resolveLimits(value)).toThrow(
         /for cds\.protocols\.graphql\.limits, expected false or an object with any of the keys depth, aliases, fields/
