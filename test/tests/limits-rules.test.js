@@ -156,6 +156,42 @@ describe('graphql - query limits rules', () => {
   })
 
   describe('validation rules', () => {
+    test('all enabled limits share one fragment analysis', () => {
+      const query = limitsQueries.fragmentBomb(2)
+      const document = parse(query)
+      const fragments = _fragments(document)
+      let lookups = 0
+      const errors = []
+      const context = {
+        getFragment: name => (lookups++, fragments[name]),
+        reportError: error => errors.push(error)
+      }
+      const rules = getValidationRules({ depth: 5, aliases: 5, fields: 12 })
+      expect(rules).toHaveLength(1)
+
+      const visitor = rules[0](context)
+      expect(visitor.OperationDefinition(document.definitions[0])).toBe(false)
+      expect(errors).toHaveLength(3)
+      // One analysis resolves each spread once on entry and once when combining its selection set
+      const spreads = query.match(/\.\.\.F/g).length
+      expect(lookups).toBe(2 * spreads)
+    })
+
+    test('all exceeded limits produce validation errors', () => {
+      const document = parse(limitsQueries.fragmentBomb(2))
+      const errors = validate(bookshopSchema, document, getValidationRules({ depth: 5, aliases: 5, fields: 12 }))
+      expect(errors).toHaveLength(3)
+      expect(errors[0].message).toMatch(/maximum depth of 5 \(found 6\)/)
+      expect(errors[1].message).toMatch(/maximum of 5 aliases \(found 6\)/)
+      expect(errors[2].message).toMatch(/maximum of 12 fields after fragment expansion \(found 13\)/)
+    })
+
+    test('queries at all configured limits pass validation', () => {
+      const document = parse(limitsQueries.fragmentBomb(2))
+      const errors = validate(bookshopSchema, document, getValidationRules({ depth: 6, aliases: 6, fields: 13 }))
+      expect(errors).toEqual([])
+    })
+
     test('field limit alone rejects a fragment bomb', () => {
       // Expanding 2^30 paths would not finish within the test timeout
       const document = parse(limitsQueries.fragmentBomb(30))
