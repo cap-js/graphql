@@ -193,8 +193,8 @@ describe('graphql - query logging with sanitization in production', () => {
   describe('GET requests', () => {
     test('Do not log requests with undefined queries', async () => {
       const response = await GET('/graphql')
-      expect(response.status).toEqual(200)
-      expect(response.data).toMatch(/html/i) // GraphiQL is returned
+      expect(response.status).toEqual(400)
+      expect(response.data.errors[0]).toEqual({ message: 'Missing query' }) // GraphiQL is disabled in production
       expect(_info.length).toEqual(0)
     })
 
