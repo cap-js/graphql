@@ -10,7 +10,7 @@ describe('graphql - query limits rules', () => {
     MaxFieldsRule,
     createSelectionSetAnalyzer,
     assertWithinLimits
-  } = require('../../lib/limits')
+  } = require('../../lib/queryLimits')
   const enrich = require('../../lib/resolvers/parse/ast/enrich')
   const { models } = require('../resources')
   const { fakeInfoObject, gql, limitsQueries } = require('../util')
@@ -232,9 +232,11 @@ describe('graphql - query limits rules', () => {
       // Expanding 2^30 paths would not finish within the test timeout
       const info = fakeInfoObject(parse(limitsQueries.fragmentBomb(30)), bookshopSchema, 'Query')
       expect(() => enrich(info)).toThrow(GraphQLError)
-      expect(() => enrich(info, { aliases: 100 })).toThrow(/maximum of 100 aliases/)
-      expect(() => enrich(info, { fields: 1000 })).toThrow(/maximum of 1000 fields after fragment expansion/)
-      expect(() => enrich(info, { depth: 20 })).toThrow(/maximum depth of 20 \(found 34\)/)
+      expect(() => assertWithinLimits(info, { aliases: 100 })).toThrow(/maximum of 100 aliases/)
+      expect(() => assertWithinLimits(info, { fields: 1000 })).toThrow(
+        /maximum of 1000 fields after fragment expansion/
+      )
+      expect(() => assertWithinLimits(info, { depth: 20 })).toThrow(/maximum depth of 20 \(found 34\)/)
     })
 
     // Validation reports fragment cycles, but the guard also covers documents that skipped it,
@@ -251,12 +253,10 @@ describe('graphql - query limits rules', () => {
       const document = parse(`{ AdminService { Genres { nodes { ...Loop } } } } ${fragments}`)
       const info = fakeInfoObject(document, bookshopSchema, 'Query')
       const message = `Query contains a cycle of fragment spreads through fragment "${name}".`
-      expect(() => assertWithinLimits(info.fieldNodes, info.fragments, DEFAULT_LIMITS)).toThrow(
-        new GraphQLError(message)
-      )
+      expect(() => assertWithinLimits(info)).toThrow(new GraphQLError(message))
       // Also when all limits are disabled, as the cycle would still prevent termination
-      expect(() => assertWithinLimits(info.fieldNodes, info.fragments, {})).toThrow(message)
-      expect(() => enrich(info, {})).toThrow(message)
+      expect(() => assertWithinLimits(info, {})).toThrow(message)
+      expect(() => enrich(info)).toThrow(message)
     })
 
     test('documents within the limits are expanded', () => {
