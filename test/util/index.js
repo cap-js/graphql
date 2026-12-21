@@ -19,6 +19,7 @@ const fakeInfoObject = (document, schema, parentTypeName, variables) => {
   )
   return {
     fieldNodes: operationDefinition.selectionSet.selections,
+    operation: operationDefinition,
     schema,
     parentType: schema.getType(parentTypeName),
     // graphql@17 nests coerced runtime variable values under `.coerced`; graphql@16 exposes them directly
@@ -52,7 +53,10 @@ const limitsQueries = {
     `{ AdminService { Genres { nodes { ${'parent { '.repeat(depth - 4)}ID${' }'.repeat(depth - 4)} } } } }`,
   // Each alias reads the entity separately
   aliases: count =>
-    `{ AdminService { ${Array.from({ length: count }, (_, i) => `a${i}: Genres(top: 1) { nodes { ID } }`).join(' ')} } }`
+    `{ AdminService { ${Array.from({ length: count }, (_, i) => `a${i}: Genres(top: 1) { nodes { ID } }`).join(' ')} } }`,
+  // Follows Authors.books and Books.author back and forth, so each level reads the books of all authors again
+  nestedToMany: levels =>
+    `{ AdminService { Authors { nodes { books { nodes { ${'author { books { nodes { '.repeat(levels - 1)}title${' } } }'.repeat(levels - 1)} } } } } } }`
 }
 
 module.exports = { SCHEMAS_DIR, fakeInfoObject, gql, limitsQueries }

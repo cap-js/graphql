@@ -1,5 +1,7 @@
 describe('graphql - query limits with custom configuration', () => {
-  process.env.CDS_CONFIG = JSON.stringify({ protocols: { graphql: { limits: { depth: 6, aliases: 2, fields: 10 } } } })
+  process.env.CDS_CONFIG = JSON.stringify({
+    protocols: { graphql: { limits: { depth: 6, aliases: 2, fields: 10, cost: 15000 } } }
+  })
   const cds = require('@sap/cds')
   const path = require('path')
   const { gql, limitsQueries } = require('../util')
@@ -87,6 +89,24 @@ describe('graphql - query limits with custom configuration', () => {
         expect.objectContaining({
           message: expect.stringMatching(
             /maximum of 10 fields after fragment expansion \(found 14\).*cds\.protocols\.graphql\.limits\.fields/
+          )
+        })
+      ]
+    })
+  })
+
+  test('configured maximum cost is applied', async () => {
+    const query = top => `{ AdminService { Authors(top: 1) { nodes { books(top: ${top}) { nodes { ID } } } } } }`
+    // AdminService + Authors + nodes + books + top * (nodes + ID)
+    let response = await POST('/graphql', { query: query(7498) })
+    expect(response.data.errors).toBeUndefined()
+
+    response = await POST('/graphql', { query: query(7499) })
+    expect(response.data).toEqual({
+      errors: [
+        expect.objectContaining({
+          message: expect.stringMatching(
+            /maximum estimated cost of 15000 \(found 15002\).*cds\.protocols\.graphql\.limits\.cost/
           )
         })
       ]

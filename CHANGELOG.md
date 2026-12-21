@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - a maximum depth (`cds.protocols.graphql.limits.depth`, default `20`)
   - a maximum number of aliases (`cds.protocols.graphql.limits.aliases`, default `100`)
   - a maximum number of fields after fragment expansion (`cds.protocols.graphql.limits.fields`, default `1000`)
+  - a maximum estimated cost (`cds.protocols.graphql.limits.cost`, default `100000000`), which multiplies the fields of nested to-many selections by their page size, i.e. their `top` argument or the configured `cds.query.limit`
 
-  Set a limit to `false` to disable it, or `cds.protocols.graphql.limits: false` to disable all limits. Invalid values and unknown limit names are rejected at server startup.
+  Errors have the code `QUERY_LIMIT_DEPTH`, `QUERY_LIMIT_ALIASES`, `QUERY_LIMIT_FIELDS` or `QUERY_LIMIT_COST` in `extensions.code`. Set a limit to `false` to disable it, or `cds.protocols.graphql.limits: false` to disable all limits. Invalid values and unknown limit names are rejected at server startup.
 - GraphiQL link on the service index page for GraphQL endpoints, omitted if GraphiQL is disabled
 - Support for express 5
 - Support for GraphQL 17
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behavior change:** Queries with more than one nested to-many level that is not paged with `top`, e.g. `Authors { nodes { books { nodes { author { books { nodes { title } } } } } } }`, exceed the default maximum estimated cost and are rejected. Page them with `top`, or raise the limit via `cds.protocols.graphql.limits.cost`, e.g. `{ "cds": { "protocols": { "graphql": { "limits": { "cost": 10000000000 } } } } }`
 - **Behavior change:** GraphiQL is disabled by default in production (`NODE_ENV=production` or a `production`/`prod` profile in `CDS_ENV`, e.g. `CDS_ENV=prod,hybrid`), aligned with the CAP index page. Set `cds.protocols.graphql.graphiql: true` to enable it in production.
 - GraphiQL assets are loaded with exact versions and subresource integrity hashes
 - GraphiQL page is served with a restrictive, nonce-based `Content-Security-Policy`, as well as `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and `Cache-Control: no-store` headers

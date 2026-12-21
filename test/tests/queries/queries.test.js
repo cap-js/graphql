@@ -448,6 +448,7 @@ describe('graphql - queries', () => {
     })
 
     test('recursive query', async () => {
+      // Paging the innermost level keeps the estimated cost within the default limit
       const query = gql`
         {
           AdminService {
@@ -461,7 +462,7 @@ describe('graphql - queries', () => {
                       title
                       author {
                         name
-                        books {
+                        books(top: 10) {
                           nodes {
                             title
                           }
