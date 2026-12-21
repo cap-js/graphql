@@ -89,6 +89,7 @@ module.exports = cds.server
 - **CDS annotations** like `@readonly` aren’t considered during schema generation.
 - **Cursor-based Pagination** &ndash; we currently support offset-based pagination, and will add cursor-based pagination going forward. While we intend to support both variants then, it is not guaranteed that we can do so without breaking changes to current behaviour.
 - **Extensions** are not yet considered.
+- **Request body size** &ndash; all services are served on a single endpoint, so the body size limit is `cds.server.body_parser.limit`. The `@cds.server.body_parser.limit` annotation of a service has no effect on GraphQL requests.
 
 ## Support, Feedback, Contributing
 
