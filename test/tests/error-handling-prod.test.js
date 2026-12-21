@@ -432,4 +432,19 @@ describe('graphql - error handling in production', () => {
       expect(response.data.errors[0].extensions).not.toHaveProperty('stacktrace') // No stacktrace in production
     })
   })
+
+  describe('Errors of query limits', () => {
+    test('code identifies the exceeded limit', async () => {
+      const aliases = Array.from({ length: 101 }, (_, i) => `a${i}: A(top: 1) { nodes { id } }`).join(' ')
+      const response = await POST('/graphql', { query: `{ ValidationErrorsService { ${aliases} } }` })
+      expect(response.data).toEqual({
+        errors: [
+          expect.objectContaining({
+            message: expect.stringMatching(/maximum of 100 aliases/),
+            extensions: { code: 'QUERY_LIMIT_ALIASES' }
+          })
+        ]
+      })
+    })
+  })
 })

@@ -57,7 +57,7 @@ Only `false` disables a limit. Other values that are not positive integers, such
 
 ### Estimated Cost
 
-Every field costs 1, and the fields within `nodes` count once for every item of the connection's page. The page size is the connection's `top` argument if that is a positive integer, and otherwise the page size configured via `cds.query.limit` (`default`, else `max`, else `1000`). Like in the runtime, `top` of the entities directly below a service is capped at `cds.query.limit.max`, whereas `top` of nested to-many associations is not capped. A `top` passed as a variable counts as the page size during validation, and the whole operation is checked again with the variable values before any of it is executed. Filters are not taken into account, as the estimate does not depend on the data. Nested connections multiply, for example:
+Every field costs 1, and the fields within `nodes` count once for every item of the connection's page. The page size is the connection's `top` argument if that is a positive integer, and otherwise the page size configured via `cds.query.limit` (`default`, else `max`, else `1000`). Like in the runtime, `top` of the entities directly below a service is capped at `cds.query.limit.max`, whereas `top` of nested to-many associations is not capped. A `top` passed as a variable is resolved with the variables of the request, or its default value, during validation. Filters are not taken into account, as the estimate does not depend on the data. Nested connections multiply, for example:
 
 ```graphql
 {
@@ -85,6 +85,12 @@ With the default page size of `1000`, the default maximum cost admits a root con
   }
 }
 ```
+
+Lists of the introspection schema depend on the size of the schema instead of a page size: `__Schema.types` and `__Schema.directives` count once for every type and directive of the schema, and `fields`, `inputFields`, `enumValues`, `interfaces`, `possibleTypes` and `args` count once for the largest number of such items of any type, field or directive in the schema. Other lists without a `top` argument count once. The standard introspection query, as used by GraphiQL, has an estimated cost of about 4.5·10^5 against a schema with 140 types.
+
+### Errors
+
+A query that exceeds a limit is rejected with a validation error whose `extensions.code` identifies the limit: `QUERY_LIMIT_DEPTH`, `QUERY_LIMIT_ALIASES`, `QUERY_LIMIT_FIELDS` or `QUERY_LIMIT_COST`. With `Accept: application/graphql-response+json`, the response has status `400`. The code is also included in production, so that the exceeded limit can be identified without the query.
 
 ## GraphiQL
 

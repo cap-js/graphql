@@ -94,7 +94,8 @@ describe('graphql - query limits with default configuration', () => {
         expect.objectContaining({
           message: expect.stringMatching(
             /maximum estimated cost of 100000000 \(found 2003003002002\).*cds\.protocols\.graphql\.limits\.cost/
-          )
+          ),
+          extensions: expect.objectContaining({ code: 'QUERY_LIMIT_COST' })
         })
       ]
     })
@@ -126,13 +127,27 @@ describe('graphql - query limits with default configuration', () => {
     expect(response.data.data.AdminService.Authors.nodes.length).toBeGreaterThan(0)
   })
 
-  test('top passed as variable is checked against the maximum cost before reaching the database', async () => {
+  test('top passed as variable is checked against the maximum cost before execution', async () => {
     const query = `query ($top: Int) ${limitsQueries.nestedToMany(1).replace('books {', 'books(top: $top) {')}`
-    let response = await POST('/graphql', { query, variables: { top: 100000 } })
-    expect(response.data.errors).toEqual([
-      expect.objectContaining({ message: expect.stringMatching(/maximum estimated cost of 100000000/) })
-    ])
+    const headers = { Accept: 'application/graphql-response+json' }
+    let response = await POST('/graphql', { query, variables: { top: 100000 } }, { headers })
+    // Rejected like any other validation error, i.e. without data
+    expect(response.status).toBe(400)
+    expect(response.data).toEqual({
+      errors: [
+        expect.objectContaining({
+          message: expect.stringMatching(/maximum estimated cost of 100000000 \(found 200002002\)/),
+          extensions: expect.objectContaining({ code: 'QUERY_LIMIT_COST' })
+        })
+      ]
+    })
     expect(dbQueries).toBe(0)
+
+    // Also for default values of variables
+    const defaulted = query.replace('$top: Int', '$top: Int = 100000')
+    response = await POST('/graphql', { query: defaulted }, { headers })
+    expect(response.status).toBe(400)
+    expect(response.data.data).toBeUndefined()
 
     response = await POST('/graphql', { query, variables: { top: 1 } })
     expect(response.data.errors).toBeUndefined()
@@ -163,9 +178,9 @@ describe('graphql - query limits with default configuration', () => {
 
     dbQueries = 0
     response = await POST('/graphql', { query: query(40), variables: { top: 2000 } })
-    expect(response.data.errors).toEqual([
-      expect.objectContaining({ message: expect.stringMatching(/maximum estimated cost of 100000000/) })
-    ])
+    expect(response.data).toEqual({
+      errors: [expect.objectContaining({ message: expect.stringMatching(/maximum estimated cost of 100000000/) })]
+    })
     expect(dbQueries).toBe(0)
   })
 
