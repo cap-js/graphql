@@ -32,6 +32,7 @@ To protect the server from expensive queries, the GraphQL adapter rejects querie
 | `depth` | `20` | Maximum nesting depth of fields. Fragment spreads and inline fragments do not add depth themselves, but count with the depth of the fields they contain. |
 | `aliases` | `100` | Maximum number of aliased fields, counted after fragments are expanded. Every aliased entity is read separately. |
 | `fields` | `1000` | Maximum number of fields, counted after fragments are expanded, i.e. a fragment's fields count once for every spread. Prevents small documents from expanding to huge queries through nested fragments. |
+| `cost` | `100000000000` | Maximum estimated cost, i.e. the number of fields in the response if every connection returned a full page. Prevents nested to-many selections from multiplying into huge responses. See [Estimated Cost](#estimated-cost). |
 
 The defaults leave room for the standard introspection query, which has a depth of 15 and about 230 fields.
 You can adjust each limit, or disable it by setting it to `false`:
@@ -53,6 +54,27 @@ You can adjust each limit, or disable it by setting it to `false`:
 
 Limits that are not configured keep their default. Setting `"limits": false` disables all limits, which is not recommended for endpoints that are reachable by untrusted clients.
 Only `false` disables a limit. Other values that are not positive integers, such as `0` or `null`, and unknown limit names cause an error at server startup.
+
+### Estimated Cost
+
+Every field costs 1, and the fields within `nodes` count once for every item of the connection's page. The page size is the connection's `top` argument if that is a positive integer, and otherwise the page size configured via `cds.query.limit` (`default`, else `max`, else `1000`). A `top` passed as a variable counts as the page size during validation, and with its value before the query is executed. Filters are not taken into account, as the estimate does not depend on the data. Nested connections multiply, for example:
+
+```graphql
+{
+  AdminService {
+    Authors {           # 1000 authors
+      nodes {
+        name            # 1000 * 1
+        books {         # 1000 * 1000 books
+          nodes { title }
+        }
+      }
+    }
+  }
+}
+```
+
+With the default page size of `1000`, the default maximum cost admits a root connection with two nested to-many levels that are not paged with `top`, and rejects a third one. Paging nested to-many selections with a literal `top`, e.g. `books(top: 10)`, lowers the estimated cost accordingly.
 
 ## GraphiQL
 

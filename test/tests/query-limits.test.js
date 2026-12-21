@@ -87,8 +87,42 @@ describe('graphql - query limits with default configuration', () => {
     expect(Object.keys(response.data.data.AdminService)).toHaveLength(100)
   })
 
+  test('nested to-many selections exceeding the maximum cost are rejected', async () => {
+    const response = await POST('/graphql', { query: limitsQueries.nestedToMany(3) })
+    expect(response.data).toEqual({
+      errors: [
+        expect.objectContaining({
+          message: expect.stringMatching(
+            /maximum estimated cost of 100000000000 \(found 2003003002002\).*cds\.protocols\.graphql\.limits\.cost/
+          )
+        })
+      ]
+    })
+    expect(dbQueries).toBe(0)
+  })
+
+  test('nested to-many selections paged with top are executed', async () => {
+    const query = limitsQueries.nestedToMany(3).replace(/books \{/g, 'books(top: 1) {')
+    const response = await POST('/graphql', { query })
+    expect(response.data.errors).toBeUndefined()
+    expect(response.data.data.AdminService.Authors.nodes.length).toBeGreaterThan(0)
+  })
+
+  test('top passed as variable is checked against the maximum cost before reaching the database', async () => {
+    const query = `query ($top: Int) ${limitsQueries.nestedToMany(2).replace('books {', 'books(top: $top) {')}`
+    let response = await POST('/graphql', { query, variables: { top: 100000 } })
+    expect(response.data.errors).toEqual([
+      expect.objectContaining({ message: expect.stringMatching(/maximum estimated cost of 100000000000/) })
+    ])
+    expect(dbQueries).toBe(0)
+
+    response = await POST('/graphql', { query, variables: { top: 1 } })
+    expect(response.data.errors).toBeUndefined()
+    expect(response.data.data.AdminService.Authors.nodes.length).toBeGreaterThan(0)
+  })
+
   test('realistic nested query with fragments and aliases is executed', async () => {
-    // Depth 12, reusing fragments on several levels
+    // Depth 12, reusing fragments on several levels, with an estimated cost of about 10^10
     const query = gql`
       query BookDetails {
         AdminService {

@@ -1,6 +1,6 @@
 describe('graphql - query limits disabled by configuration', () => {
   process.env.CDS_CONFIG = JSON.stringify({
-    protocols: { graphql: { limits: { depth: false, aliases: false, fields: false } } }
+    protocols: { graphql: { limits: { depth: false, aliases: false, fields: false, cost: false } } }
   })
   const cds = require('@sap/cds')
   const path = require('path')
@@ -28,5 +28,11 @@ describe('graphql - query limits disabled by configuration', () => {
     const response = await POST('/graphql', { query: limitsQueries.fragmentBomb(9) })
     expect(response.data.errors).toBeUndefined()
     expect(response.data.data.AdminService.Genres.nodes.length).toBeGreaterThan(0)
+  })
+
+  test('query exceeding the default maximum cost is executed', async () => {
+    const response = await POST('/graphql', { query: limitsQueries.nestedToMany(3) })
+    expect(response.data.errors).toBeUndefined()
+    expect(response.data.data.AdminService.Authors.nodes.length).toBeGreaterThan(0)
   })
 })

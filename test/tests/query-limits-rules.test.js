@@ -2,13 +2,15 @@ describe('graphql - query limits rules', () => {
   const cds = require('@sap/cds')
   // Load @cap-js/graphql plugin to ensure .to.gql and .to.graphql compile targets are registered
   require('../../cds-plugin')
-  const { parse, validate, GraphQLError } = require('graphql')
+  const { parse, validate, getIntrospectionQuery, GraphQLError } = require('graphql')
   const {
     DEFAULT_LIMITS,
     resolveLimits,
     getValidationRules,
     MaxFieldsRule,
+    MaxCostRule,
     createSelectionSetAnalyzer,
+    defaultPageSize,
     assertWithinLimits
   } = require('../../lib/queryLimits')
   const enrich = require('../../lib/resolvers/parse/ast/enrich')
@@ -36,7 +38,7 @@ describe('graphql - query limits rules', () => {
   describe('configuration', () => {
     test('defaults apply if nothing is configured', () => {
       expect(resolveLimits()).toEqual(DEFAULT_LIMITS)
-      expect(DEFAULT_LIMITS).toEqual({ depth: 20, aliases: 100, fields: 1000 })
+      expect(DEFAULT_LIMITS).toEqual({ depth: 20, aliases: 100, fields: 1000, cost: 100_000_000_000 })
     })
 
     test('configured limits override defaults individually', () => {
@@ -44,9 +46,11 @@ describe('graphql - query limits rules', () => {
     })
 
     test('each limit can be disabled individually', () => {
-      expect(resolveLimits({ depth: false })).toEqual({ aliases: 100, fields: 1000 })
-      expect(resolveLimits({ aliases: false })).toEqual({ depth: 20, fields: 1000 })
-      expect(resolveLimits({ fields: false })).toEqual({ depth: 20, aliases: 100 })
+      const { depth, aliases, fields, cost } = DEFAULT_LIMITS
+      expect(resolveLimits({ depth: false })).toEqual({ aliases, fields, cost })
+      expect(resolveLimits({ aliases: false })).toEqual({ depth, fields, cost })
+      expect(resolveLimits({ fields: false })).toEqual({ depth, aliases, cost })
+      expect(resolveLimits({ cost: false })).toEqual({ depth, aliases, fields })
     })
 
     test('all limits can be disabled at once', () => {
@@ -63,7 +67,7 @@ describe('graphql - query limits rules', () => {
     test.each([0, null, -1, 1.5, '50', 'deep', true, NaN, Infinity, {}, []])(
       'invalid limit value %p is rejected instead of silently disabling the limit',
       value => {
-        for (const name of ['depth', 'aliases', 'fields'])
+        for (const name of ['depth', 'aliases', 'fields', 'cost'])
           expect(() => resolveLimits({ [name]: value })).toThrow(
             new RegExp(`for cds\\.protocols\\.graphql\\.limits\\.${name}, expected a positive integer or false`)
           )
@@ -72,7 +76,7 @@ describe('graphql - query limits rules', () => {
 
     test('unknown limits are rejected with the list of valid limits', () => {
       expect(() => resolveLimits({ detph: 50 })).toThrow(
-        'Unknown limit cds.protocols.graphql.limits.detph, expected any of the keys depth, aliases, fields'
+        'Unknown limit cds.protocols.graphql.limits.detph, expected any of the keys depth, aliases, fields, cost'
       )
     })
 
@@ -93,7 +97,7 @@ describe('graphql - query limits rules', () => {
 
     test.each([true, 'off', 0, 100, []])('invalid limits configuration %p is rejected', value => {
       expect(() => resolveLimits(value)).toThrow(
-        /for cds\.protocols\.graphql\.limits, expected false or an object with any of the keys depth, aliases, fields/
+        /for cds\.protocols\.graphql\.limits, expected false or an object with any of the keys depth, aliases, fields, cost/
       )
     })
   })
@@ -125,7 +129,8 @@ describe('graphql - query limits rules', () => {
         }
       `)
       // AdminService > Books > nodes > author > authorName
-      expect(result).toEqual({ depth: 5, fields: 6, aliases: 2 })
+      // Without a schema, no field is known to be a connection, so each field costs 1
+      expect(result).toEqual({ depth: 5, fields: 6, aliases: 2, cost: 6 })
     })
 
     test('fragment cycles do not prevent termination of the analysis', () => {
@@ -147,14 +152,14 @@ describe('graphql - query limits rules', () => {
           ...Unknown
         }
       `)
-      expect(result).toEqual({ depth: 2, fields: 2, aliases: 0 })
+      expect(result).toEqual({ depth: 2, fields: 2, aliases: 0, cost: 2 })
     })
 
     test('long fragment chains do not exceed the call stack', () => {
       let query = '{ ...F0 }'
       for (let i = 0; i < 5000; i++) query += ` fragment F${i} on Q { a { ...F${i + 1} } }`
       query += ' fragment F5000 on Q { b }'
-      expect(_analyze(query)).toEqual({ depth: 5001, fields: 5001, aliases: 0 })
+      expect(_analyze(query)).toEqual({ depth: 5001, fields: 5001, aliases: 0, cost: 5001 })
     })
 
     test('exponential fragment expansion is computed with work linear in the document size', () => {
@@ -167,6 +172,127 @@ describe('graphql - query limits rules', () => {
       // whereas expanding the document would resolve 2^50 spreads
       const spreads = query.match(/\.\.\.F/g).length
       expect(lookups).toBeLessThanOrEqual(2 * spreads)
+    })
+  })
+
+  describe('estimated cost', () => {
+    const _cost = (query, options) => {
+      const document = parse(query)
+      const fragments = _fragments(document)
+      const analyze = createSelectionSetAnalyzer(name => fragments[name], undefined, {
+        schema: bookshopSchema,
+        ...options
+      })
+      return analyze(document.definitions[0].selectionSet, bookshopSchema.getQueryType()).cost
+    }
+
+    test('connection items are multiplied by the page size, the connection fields themselves are not', () => {
+      // AdminService + Books + totalCount + 1000 * (nodes + ID + title)
+      expect(_cost('{ AdminService { Books { totalCount nodes { ID title } } } }')).toBe(3 + 1000 * 3)
+    })
+
+    test('literal top lowers the cost', () => {
+      expect(_cost('{ AdminService { Books(top: 10) { totalCount nodes { ID title } } } }')).toBe(3 + 10 * 3)
+    })
+
+    test('nested to-many selections multiply', () => {
+      const query = '{ AdminService { Authors { nodes { name books { nodes { title } } } } } }'
+      // Each author costs nodes + name + books + 1000 * (nodes + title)
+      expect(_cost(query)).toBe(2 + 1000 * (3 + 1000 * 2))
+      expect(_cost(query, { pageSize: 10 })).toBe(2 + 10 * (3 + 10 * 2))
+    })
+
+    test('to-one associations do not multiply', () => {
+      const query = '{ AdminService { Books(top: 1) { nodes { author { name } genre { parent { name } } } } } }'
+      // nodes + author + name + genre + parent + name
+      expect(_cost(query)).toBe(2 + 1 * 6)
+    })
+
+    test.each([
+      ['missing', ''],
+      ['zero', '(top: 0)'],
+      ['negative', '(top: -5)'],
+      ['null', '(top: null)'],
+      ['variable', '(top: $top)']
+    ])('%s top counts as the page size', (_, args) => {
+      const query = `query ($top: Int) { AdminService { Books${args} { nodes { title } } } }`
+      expect(_cost(query)).toBe(2 + 1000 * 2)
+    })
+
+    test('variables resolve top if their values are known', () => {
+      const query = 'query ($top: Int) { AdminService { Books(top: $top) { nodes { title } } } }'
+      expect(_cost(query, { variables: { top: 5 } })).toBe(2 + 5 * 2)
+      // Nested connections are not capped at the page size, so larger values count as they are
+      expect(_cost(query, { variables: { top: 5000 } })).toBe(2 + 5000 * 2)
+      expect(_cost(query, { variables: { top: -1 } })).toBe(2 + 1000 * 2)
+      expect(_cost(query, { variables: {} })).toBe(2 + 1000 * 2)
+    })
+
+    test('aliases, fragment spreads and inline fragments are counted where they are spread', () => {
+      const query = gql`
+        {
+          AdminService {
+            a: Books(top: 2) {
+              ...Page
+            }
+            b: Books(top: 3) {
+              ...Page
+            }
+            ... on AdminService {
+              c: Books(top: 4) {
+                nodes {
+                  ... on AdminService_Books {
+                    title
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        fragment Page on AdminService_Books_connection {
+          totalCount
+          nodes {
+            ...BookFields
+          }
+        }
+
+        fragment BookFields on AdminService_Books {
+          ID
+          title
+        }
+      `
+      // The same fragment is multiplied by the page size of each connection it is spread into
+      const a = 2 + 2 * 3
+      const b = 2 + 3 * 3
+      const c = 1 + 4 * 2
+      expect(_cost(query)).toBe(1 + a + b + c)
+    })
+
+    test('lists of the introspection schema are not multiplied', () => {
+      const document = parse(getIntrospectionQuery())
+      const errors = validate(bookshopSchema, document, getValidationRules(DEFAULT_LIMITS))
+      expect(errors).toEqual([])
+      const result = createSelectionSetAnalyzer(name => _fragments(document)[name], undefined, {
+        schema: bookshopSchema
+      })(document.definitions[0].selectionSet, bookshopSchema.getQueryType())
+      expect(result.cost).toBe(result.fields)
+    })
+
+    test('page size follows cds.env.query.limit', () => {
+      const { limit } = cds.env.query
+      try {
+        expect(defaultPageSize()).toBe(1000)
+        cds.env.query.limit = { default: 50, max: 200 }
+        expect(defaultPageSize()).toBe(50)
+        cds.env.query.limit = { default: 500, max: 200 }
+        expect(defaultPageSize()).toBe(200)
+        // Paging disabled
+        cds.env.query.limit = { max: false }
+        expect(defaultPageSize()).toBe(1000)
+      } finally {
+        cds.env.query.limit = limit
+      }
     })
   })
 
@@ -215,6 +341,18 @@ describe('graphql - query limits rules', () => {
       expect(errors[0].message).toMatch(/maximum of 1000 fields after fragment expansion/)
     })
 
+    test('nested to-many selections beyond the maximum cost are rejected', () => {
+      const document = parse(limitsQueries.nestedToMany(3))
+      const errors = validate(bookshopSchema, document, getValidationRules(DEFAULT_LIMITS))
+      expect(errors).toHaveLength(1)
+      expect(errors[0].message).toMatch(
+        /maximum estimated cost of 100000000000 \(found 2003003002002\)\. Paging nested to-many selections with top/
+      )
+      expect(
+        validate(bookshopSchema, parse(limitsQueries.nestedToMany(2)), [MaxCostRule(DEFAULT_LIMITS.cost)])
+      ).toEqual([])
+    })
+
     test('each operation of a document is validated separately', () => {
       const document = parse(`
         query Shallow { AdminService { Genres { nodes { ID } } } }
@@ -257,6 +395,16 @@ describe('graphql - query limits rules', () => {
       // Also when all limits are disabled, as the cycle would still prevent termination
       expect(() => assertWithinLimits(info, {})).toThrow(message)
       expect(() => enrich(info)).toThrow(message)
+    })
+
+    test('variables are resolved to check the cost of the document', () => {
+      // Passes validation, where top: $top counts as the page size of 1000
+      const query = `query ($top: Int) ${limitsQueries.nestedToMany(2).replace('books {', 'books(top: $top) {')}`
+      expect(validate(bookshopSchema, parse(query), getValidationRules(DEFAULT_LIMITS))).toEqual([])
+      let info = fakeInfoObject(parse(query), bookshopSchema, 'Query', { top: 100_000 })
+      expect(() => assertWithinLimits(info)).toThrow(/maximum estimated cost of 100000000000/)
+      info = fakeInfoObject(parse(query), bookshopSchema, 'Query', { top: 10 })
+      expect(() => assertWithinLimits(info)).not.toThrow()
     })
 
     test('documents within the limits are expanded', () => {

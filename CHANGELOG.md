@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - a maximum depth (`cds.protocols.graphql.limits.depth`, default `20`)
   - a maximum number of aliases (`cds.protocols.graphql.limits.aliases`, default `100`)
   - a maximum number of fields after fragment expansion (`cds.protocols.graphql.limits.fields`, default `1000`)
+  - a maximum estimated cost (`cds.protocols.graphql.limits.cost`, default `100000000000`), which multiplies the fields of nested to-many selections by their page size, i.e. their `top` argument or the configured `cds.query.limit`
 
   Set a limit to `false` to disable it, or `cds.protocols.graphql.limits: false` to disable all limits. Invalid values and unknown limit names are rejected at server startup.
 - GraphiQL link on the service index page for GraphQL endpoints, omitted if GraphiQL is disabled
