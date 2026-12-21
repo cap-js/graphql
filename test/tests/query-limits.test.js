@@ -93,12 +93,30 @@ describe('graphql - query limits with default configuration', () => {
       errors: [
         expect.objectContaining({
           message: expect.stringMatching(
-            /maximum estimated cost of 100000000000 \(found 2003003002002\).*cds\.protocols\.graphql\.limits\.cost/
+            /maximum estimated cost of 100000000 \(found 2003003002002\).*cds\.protocols\.graphql\.limits\.cost/
           )
         })
       ]
     })
     expect(dbQueries).toBe(0)
+  })
+
+  test('root connection with two unpaged nested to-many levels is rejected', async () => {
+    const response = await POST('/graphql', { query: limitsQueries.nestedToMany(2) })
+    expect(response.data).toEqual({
+      errors: [
+        expect.objectContaining({
+          message: expect.stringMatching(/maximum estimated cost of 100000000 \(found 2003002002\)/)
+        })
+      ]
+    })
+    expect(dbQueries).toBe(0)
+  })
+
+  test('root connection with one unpaged nested to-many level is executed', async () => {
+    const response = await POST('/graphql', { query: limitsQueries.nestedToMany(1) })
+    expect(response.data.errors).toBeUndefined()
+    expect(response.data.data.AdminService.Authors.nodes.length).toBeGreaterThan(0)
   })
 
   test('nested to-many selections paged with top are executed', async () => {
@@ -109,10 +127,10 @@ describe('graphql - query limits with default configuration', () => {
   })
 
   test('top passed as variable is checked against the maximum cost before reaching the database', async () => {
-    const query = `query ($top: Int) ${limitsQueries.nestedToMany(2).replace('books {', 'books(top: $top) {')}`
+    const query = `query ($top: Int) ${limitsQueries.nestedToMany(1).replace('books {', 'books(top: $top) {')}`
     let response = await POST('/graphql', { query, variables: { top: 100000 } })
     expect(response.data.errors).toEqual([
-      expect.objectContaining({ message: expect.stringMatching(/maximum estimated cost of 100000000000/) })
+      expect.objectContaining({ message: expect.stringMatching(/maximum estimated cost of 100000000/) })
     ])
     expect(dbQueries).toBe(0)
 
@@ -133,13 +151,7 @@ describe('graphql - query limits with default configuration', () => {
         nodes {
           books(top: $top) {
             nodes {
-              author {
-                books {
-                  nodes {
-                    title
-                  }
-                }
-              }
+              title
             }
           }
         }
@@ -152,17 +164,18 @@ describe('graphql - query limits with default configuration', () => {
     dbQueries = 0
     response = await POST('/graphql', { query: query(40), variables: { top: 2000 } })
     expect(response.data.errors).toEqual([
-      expect.objectContaining({ message: expect.stringMatching(/maximum estimated cost of 100000000000/) })
+      expect.objectContaining({ message: expect.stringMatching(/maximum estimated cost of 100000000/) })
     ])
     expect(dbQueries).toBe(0)
   })
 
   test('realistic nested query with fragments and aliases is executed', async () => {
-    // Depth 12, reusing fragments on several levels, with an estimated cost of about 10^10
+    // Depth 12, reusing fragments on several levels, with an estimated cost of about 10^7,
+    // as top limits the root read and leaves two unpaged nested to-many levels
     const query = gql`
       query BookDetails {
         AdminService {
-          Books(filter: { ID: { eq: 201 } }) {
+          Books(filter: { ID: { eq: 201 } }, top: 1) {
             totalCount
             nodes {
               ...BookFields

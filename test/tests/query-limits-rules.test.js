@@ -40,7 +40,7 @@ describe('graphql - query limits rules', () => {
   describe('configuration', () => {
     test('defaults apply if nothing is configured', () => {
       expect(resolveLimits()).toEqual(DEFAULT_LIMITS)
-      expect(DEFAULT_LIMITS).toEqual({ depth: 20, aliases: 100, fields: 1000, cost: 100_000_000_000 })
+      expect(DEFAULT_LIMITS).toEqual({ depth: 20, aliases: 100, fields: 1000, cost: 100_000_000 })
     })
 
     test('configured limits override defaults individually', () => {
@@ -374,14 +374,21 @@ describe('graphql - query limits rules', () => {
     })
 
     test('nested to-many selections beyond the maximum cost are rejected', () => {
-      const document = parse(limitsQueries.nestedToMany(3))
-      const errors = validate(bookshopSchema, document, getValidationRules(DEFAULT_LIMITS))
+      const _errors = (levels, limits = DEFAULT_LIMITS) =>
+        validate(bookshopSchema, parse(limitsQueries.nestedToMany(levels)), getValidationRules(limits))
+      let errors = _errors(3)
       expect(errors).toHaveLength(1)
       expect(errors[0].message).toMatch(
-        /maximum estimated cost of 100000000000 \(found 2003003002002\)\. Paging nested to-many selections with top/
+        /maximum estimated cost of 100000000 \(found 2003003002002\)\. Paging nested to-many selections with top/
       )
+      // A root connection with two unpaged nested to-many levels
+      errors = _errors(2)
+      expect(errors).toHaveLength(1)
+      expect(errors[0].message).toMatch(/maximum estimated cost of 100000000 \(found 2003002002\)/)
+      expect(_errors(2, resolveLimits({ cost: 3_000_000_000 }))).toEqual([])
+      // A root connection with one unpaged nested to-many level
       expect(
-        validate(bookshopSchema, parse(limitsQueries.nestedToMany(2)), [MaxCostRule(DEFAULT_LIMITS.cost)])
+        validate(bookshopSchema, parse(limitsQueries.nestedToMany(1)), [MaxCostRule(DEFAULT_LIMITS.cost)])
       ).toEqual([])
     })
 
@@ -431,10 +438,10 @@ describe('graphql - query limits rules', () => {
 
     test('variables are resolved to check the cost of the document', () => {
       // Passes validation, where top: $top counts as the page size of 1000
-      const query = `query ($top: Int) ${limitsQueries.nestedToMany(2).replace('books {', 'books(top: $top) {')}`
+      const query = `query ($top: Int) ${limitsQueries.nestedToMany(1).replace('books {', 'books(top: $top) {')}`
       expect(validate(bookshopSchema, parse(query), getValidationRules(DEFAULT_LIMITS))).toEqual([])
       let info = fakeInfoObject(parse(query), bookshopSchema, 'Query', { top: 100_000 })
-      expect(() => assertWithinLimits(info)).toThrow(/maximum estimated cost of 100000000000/)
+      expect(() => assertWithinLimits(info)).toThrow(/maximum estimated cost of 100000000 \(found 200002002\)/)
       info = fakeInfoObject(parse(query), bookshopSchema, 'Query', { top: 10 })
       expect(() => assertWithinLimits(info)).not.toThrow()
     })
@@ -447,17 +454,17 @@ describe('graphql - query limits rules', () => {
           }
         }
         fragment Nested on AdminService_Authors_connection {
-          nodes { books(top: $top) { nodes { author { books { nodes { title } } } } } }
+          nodes { books(top: $top) { nodes { title } } }
         }
       `
       // Validation counts $top as the page size of 1000
       expect(validate(bookshopSchema, parse(query(40)), getValidationRules(DEFAULT_LIMITS))).toEqual([])
-      // Each alias costs about 4 * 10^9 with top: 2000, which is within the limit for a single one
+      // Each alias costs about 4 * 10^6 with top: 2000, which is within the limit for a single one
       let info = fakeInfoObject(parse(query(1)), bookshopSchema, 'Query', { top: 2000 })
       expect(() => assertWithinLimits(info)).not.toThrow()
       // but not for 40 of them, even if checked from a single root field
       info = fakeInfoObject(parse(query(40)), bookshopSchema, 'Query', { top: 2000 })
-      expect(() => assertWithinLimits(info)).toThrow(/maximum estimated cost of 100000000000 \(found 160240080041\)/)
+      expect(() => assertWithinLimits(info)).toThrow(/maximum estimated cost of 100000000 \(found 160080041\)/)
     })
 
     test('the operation is analyzed once per execution', () => {

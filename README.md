@@ -32,7 +32,7 @@ To protect the server from expensive queries, the GraphQL adapter rejects querie
 | `depth` | `20` | Maximum nesting depth of fields. Fragment spreads and inline fragments do not add depth themselves, but count with the depth of the fields they contain. |
 | `aliases` | `100` | Maximum number of aliased fields, counted after fragments are expanded. Every aliased entity is read separately. |
 | `fields` | `1000` | Maximum number of fields, counted after fragments are expanded, i.e. a fragment's fields count once for every spread. Prevents small documents from expanding to huge queries through nested fragments. |
-| `cost` | `100000000000` | Maximum estimated cost, i.e. the number of fields in the response if every connection returned a full page. Prevents nested to-many selections from multiplying into huge responses. See [Estimated Cost](#estimated-cost). |
+| `cost` | `100000000` | Maximum estimated cost, i.e. the number of fields in the response if every connection returned a full page. Prevents nested to-many selections from multiplying into huge responses. See [Estimated Cost](#estimated-cost). |
 
 The defaults leave room for the standard introspection query, which has a depth of 15 and about 230 fields.
 You can adjust each limit, or disable it by setting it to `false`:
@@ -74,7 +74,17 @@ Every field costs 1, and the fields within `nodes` count once for every item of 
 }
 ```
 
-With the default page size of `1000`, the default maximum cost admits a root connection with two nested to-many levels that are not paged with `top`, and rejects a third one. Paging nested to-many selections with a literal `top`, e.g. `books(top: 10)`, lowers the estimated cost accordingly.
+With the default page size of `1000`, the default maximum cost admits a root connection with one nested to-many level, both without `top`, and rejects a second nested level, such as `Authors { nodes { books { nodes { author { books { nodes { title } } } } } } }` with an estimated cost of about 2·10^9. Paging the connections with a literal `top`, e.g. `books(top: 10)`, lowers the estimated cost accordingly. To admit deeper unpaged queries, raise the limit:
+
+```json
+{
+  "cds": {
+    "protocols": {
+      "graphql": { "limits": { "cost": 10000000000 } }
+    }
+  }
+}
+```
 
 ## GraphiQL
 
