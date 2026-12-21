@@ -14,6 +14,13 @@ describe('graphql - adapter', () => {
     expect(new GraphQLAdapter(options())).toBeInstanceOf(GraphQLAdapter)
   })
 
+  // graphql-http accepts a function returning the schema per request
+  test('accepts a schema function', () => {
+    const { generateSchema4 } = require('../../lib/schema')
+    const schema = generateSchema4(options().services)
+    expect(() => new GraphQLAdapter({ ...options(), schema: () => schema })).not.toThrow()
+  })
+
   describe('error middleware', () => {
     const passedOn = err => {
       let result

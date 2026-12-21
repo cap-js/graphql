@@ -51,7 +51,9 @@ describe('graphql - service-level roles match HttpAdapter', () => {
       { grant: '*', to: ['admin', 'other'] },
       { grant: 'READ', to: 'reader' }
     ],
-    '@restrict without to': { '@restrict': [{ grant: 'READ' }] }
+    '@restrict without to': { '@restrict': [{ grant: 'READ' }] },
+    // The entry without `to` is dropped, so only admin is required
+    '@restrict with and without to': { '@restrict': [{ grant: 'READ' }, { grant: 'WRITE', to: 'admin' }] }
   }
   definitions['@restrict with several to'] = { '@restrict': definitions['@restrict with several to'] }
 
