@@ -17,6 +17,13 @@ describe('graphql - service-level roles', () => {
       schema: generateSchema4({ PublicService: services.PublicService })
     })
     cds.app.use('/graphql-public-schema', cds.middlewares.before, publicOnly.router, cds.middlewares.after)
+    // Serves a configured schema without PublicService, so the endpoint itself is restricted
+    const restrictedOnly = new GraphQLAdapter({
+      services,
+      graphiql: false,
+      schema: generateSchema4({ RequiresService: services.RequiresService })
+    })
+    cds.app.use('/graphql-restricted-schema', cds.middlewares.before, restrictedOnly.router, cds.middlewares.after)
     // Replaces the adapter's context value, which has the request and the error formatter
     const customContext = new GraphQLAdapter({ services, graphiql: false, context: () => ({ custom: true }) })
     cds.app.use('/graphql-custom-context', cds.middlewares.before, customContext.router, cds.middlewares.after)
@@ -111,6 +118,11 @@ describe('graphql - service-level roles', () => {
       data: { RequiresService: null },
       errors: [expect.objectContaining({ extensions: expect.objectContaining({ code: '403' }) })]
     })
+  })
+
+  test('the endpoint check considers the services of a configured schema', async () => {
+    const response = await POST('/graphql-restricted-schema', { query: '{ __typename }' })
+    expect(response.status).toBe(401)
   })
 
   test('roles are checked with a custom context', async () => {
