@@ -13,6 +13,7 @@ describe('graphql - query limits rules', () => {
     defaultPageSize,
     maxPageSize,
     fieldDefinition,
+    bindPageSizes,
     assertWithinLimits
   } = require('../../lib/queryLimits')
   const enrich = require('../../lib/resolvers/parse/ast/enrich')
@@ -346,6 +347,64 @@ describe('graphql - query limits rules', () => {
       expect(fieldDefinition(schema.getType('ProtoService_valueOf'), 'constructor')).toBeUndefined()
     })
 
+    test('page sizes of entities apply like in the runtime', () => {
+      const csn = cds.compile(`
+        @graphql service PagedService {
+          entity Large @(cds.query.limit: { default: 20, max: 5000 }) {
+            key ID : Integer;
+            items : Composition of many Small on items.up = $self;
+          }
+          entity Small { key ID : Integer; up : Association to Large; name : String; }
+        }
+      `)
+      const linked = cds.linked(csn)
+      const schema = cds.compile(csn).to.gql({ as: 'object' })
+      // Like the services served by the adapter
+      const entities = linked.definitions['PagedService'].entities
+      bindPageSizes(schema, { PagedService: { reflect: filter => Object.values(entities).filter(filter) } })
+      const _paged = query => {
+        const document = parse(query)
+        return createSelectionSetAnalyzer(() => {}, undefined, { schema })(
+          document.definitions[0].selectionSet,
+          schema.getQueryType()
+        ).cost
+      }
+      // PagedService + Large + page size * (nodes + ID)
+      expect(_paged('{ PagedService { Large { nodes { ID } } } }')).toBe(2 + 20 * 2)
+      expect(_paged('{ PagedService { Large(top: 4000) { nodes { ID } } } }')).toBe(2 + 4000 * 2)
+      expect(_paged('{ PagedService { Large(top: 9000) { nodes { ID } } } }')).toBe(2 + 5000 * 2)
+      // Without annotations, the global page sizes apply
+      expect(_paged('{ PagedService { Small(top: 4000) { nodes { ID } } } }')).toBe(2 + 1000 * 2)
+      expect(_paged('{ PagedService { Large(top: 1) { nodes { items { nodes { name } } } } } }')).toBe(
+        2 + 1 * (2 + 1000 * 2)
+      )
+    })
+
+    test('list results of mutations are multiplied', () => {
+      const _mutation = (query, variables) => {
+        const document = parse(query)
+        return createSelectionSetAnalyzer(() => {}, undefined, { schema: bookshopSchema, variables })(
+          document.definitions[0].selectionSet,
+          bookshopSchema.getMutationType()
+        ).cost
+      }
+      // ID + author + books + 1000 * (nodes + title)
+      const book = 1 + 1 + 1 + 1000 * 2
+      const selection = '{ ID author { books { nodes { title } } } }'
+      // AdminService + Books + create + items * book
+      expect(
+        _mutation(`mutation { AdminService { Books { create(input: [{ ID: 1 }, { ID: 2 }]) ${selection} } } }`)
+      ).toBe(3 + 2 * book)
+      expect(_mutation(`mutation { AdminService { Books { create(input: { ID: 1 }) ${selection} } } }`)).toBe(3 + book)
+      const create = `mutation ($input: [AdminService_Books_C]!) { AdminService { Books { create(input: $input) ${selection} } } }`
+      expect(_mutation(create, { input: [{ ID: 1 }, { ID: 2 }, { ID: 3 }] })).toBe(3 + 3 * book)
+      // Unknown variables count as a page
+      expect(_mutation(create)).toBe(3 + 1000 * book)
+      // Update applies its input to all matches of its filter
+      const update = `mutation { AdminService { Books { update(filter: { ID: { gt: 0 } }, input: { stock: 1 }) ${selection} } } }`
+      expect(_mutation(update)).toBe(3 + 1000 * book)
+    })
+
     test('page size follows cds.env.query.limit', () => {
       const { limit } = cds.env.query
       try {
@@ -400,6 +459,32 @@ describe('graphql - query limits rules', () => {
         'QUERY_LIMIT_ALIASES',
         'QUERY_LIMIT_FIELDS'
       ])
+    })
+
+    test('variables named like Object.prototype members are resolved during validation', () => {
+      const query = gql`
+        query ($__proto__: Int = 1) {
+          AdminService {
+            Authors {
+              nodes {
+                books(top: $__proto__) {
+                  nodes {
+                    title
+                  }
+                }
+              }
+            }
+          }
+        }
+      `
+      // AdminService + Authors + 1000 * (nodes + books + 1 * (nodes + title)), unlike 2002002 for a page of books
+      const rules = request => getValidationRules({ cost: 4002 }, request)
+      expect(validate(bookshopSchema, parse(query), rules({ variableValues: {} }))).toEqual([])
+      const variableValues = JSON.parse('{ "__proto__": 1 }')
+      expect(validate(bookshopSchema, parse(query), rules({ variableValues }))).toEqual([])
+      expect(
+        validate(bookshopSchema, parse(query), getValidationRules({ cost: 4001 }, { variableValues }))
+      ).toHaveLength(1)
     })
 
     test('variables of the executed operation are resolved during validation', () => {
