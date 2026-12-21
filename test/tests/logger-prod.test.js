@@ -12,13 +12,16 @@ describe('graphql - query logging with sanitization in production', () => {
   const _format = e => util.formatWithOptions({ colors: false, depth: null }, ...(Array.isArray(e) ? e : [e]))
 
   let _info = []
+  let _error = []
 
   beforeEach(() => {
     console.info = (...s) => _info.push(s) // eslint-disable-line no-console
+    console.error = (...s) => _error.push(s) // eslint-disable-line no-console
   })
 
   afterEach(() => {
     _info = []
+    _error = []
   })
 
   describe('POST requests', () => {
@@ -188,6 +191,56 @@ describe('graphql - query logging with sanitization in production', () => {
       const log = _format(_info[0])
       // Production logs are JSON, so the quotes of the replaced value are escaped
       expect(log).toMatch(/create\(input: \\"\*\*\*\\"\)/)
+      expect(log).not.toContain(secretTitle)
+    })
+
+    test('Log should not contain default values of variables', async () => {
+      const secretTitle = 'secret'
+      const query = gql`
+        query ($title: String = "${secretTitle}") {
+          AdminService {
+            Books(filter: { title: { ne: $title } }) {
+              nodes {
+                title
+              }
+            }
+          }
+        }
+      `
+      await POST('/graphql', { query })
+      const log = _format(_info[0])
+      expect(log).toMatch(/\$title: String = \\"\*\*\*\\"/)
+      expect(log).not.toContain(secretTitle)
+    })
+
+    test('Log should not contain literal values of directive arguments', async () => {
+      const secretTitle = 'secret'
+      // Unknown directive, so that any string argument is accepted by the parser
+      const query = gql`
+        {
+          AdminService {
+            Books {
+              nodes {
+                title @custom(arg: "${secretTitle}")
+              }
+            }
+          }
+        }
+      `
+      await POST('/graphql', { query })
+      const log = _format(_info[0])
+      expect(log).toMatch(/@custom\(arg: \\"\*\*\*\\"\)/)
+      expect(log).not.toContain(secretTitle)
+    })
+
+    test('Log should not contain a query that is not a string', async () => {
+      const secretTitle = 'secret'
+      const response = await POST('/graphql', { query: { title: secretTitle } })
+      expect(response.status).toEqual(400)
+      expect(response.data).toEqual({ errors: [{ message: 'Invalid query' }] })
+      const log = _format(_info[0])
+      expect(log).toContain('POST')
+      expect(log).toContain('***')
       expect(log).not.toContain(secretTitle)
     })
 
@@ -422,6 +475,52 @@ describe('graphql - query logging with sanitization in production', () => {
       const variables = { filter: { title: { ne: secretTitle } } }
       await GET(`/graphql?query=${query}&variables=${JSON.stringify(variables)}`)
       expect(_format(_info[0])).not.toContain(secretTitle)
+    })
+  })
+
+  describe('Error log', () => {
+    // The response to the client keeps the full message, only the logged copy is masked
+
+    test('Syntax error should not contain literal values', async () => {
+      const secretTitle = 'secret'
+      const query = `{ AdminService { Books(filter: { title: { ne: "a" "${secretTitle}" } }) { nodes { title } } } }`
+      const response = await POST('/graphql', { query })
+      expect(response.data.errors[0].message).toEqual(`Syntax Error: Expected Name, found String "${secretTitle}".`)
+      const log = _format(_error[0])
+      expect(log).toContain('Syntax Error: Expected Name, found ***')
+      expect(log).not.toContain(secretTitle)
+    })
+
+    test('Validation error should not contain literal values', async () => {
+      const secretTitle = 'secret'
+      // Unquoted, so the value is parsed as an enum value instead of a string
+      const query = `{ AdminService { Books(filter: { title: { ne: ${secretTitle} } }) { nodes { title } } } }`
+      const response = await POST('/graphql', { query })
+      expect(response.data.errors[0].message).toEqual(`String cannot represent a non string value: ${secretTitle}`)
+      const log = _format(_error[0])
+      expect(log).toContain('String cannot represent a non string value: ***')
+      expect(log).not.toContain(secretTitle)
+    })
+
+    test('Variable error should not contain variable values', async () => {
+      const secretNumber = 1234567
+      const query = gql`
+        mutation ($input: [AdminService_Books_C]!) {
+          AdminService {
+            Books {
+              create(input: $input) {
+                title
+              }
+            }
+          }
+        }
+      `
+      const variables = { input: { title: secretNumber } }
+      const response = await POST('/graphql', { query, variables })
+      expect(response.data.errors[0].message).toContain(`value: ${secretNumber}`)
+      const log = _format(_error[0])
+      expect(log).toContain('String cannot represent a non string value: ***')
+      expect(log).not.toContain(String(secretNumber))
     })
   })
 })
