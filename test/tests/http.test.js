@@ -26,7 +26,15 @@ describe('GraphQL express json parser error scenario', () => {
       })
     } catch (err) {
       expect(err.status).toBe(400)
-      expect(err.response.data.error.message).toMatch(/JSON/i)
+      // Errors raised before the operation is executed are returned in the GraphQL response format
+      expect(err.response.data).toEqual({
+        errors: [
+          expect.objectContaining({
+            message: expect.stringMatching(/JSON/i),
+            extensions: expect.objectContaining({ code: '400' })
+          })
+        ]
+      })
       expect(_format(_error[0])).toMatch(/Invalid ?JSON/)
     }
   })
