@@ -74,14 +74,21 @@ GraphiQL loads its assets from `unpkg.com` with pinned versions and subresource 
 
 The roles required by a service are checked as for OData and REST: `@requires`, or else the roles in `@restrict`, and with `NODE_ENV=production` `authenticated-user` for services without either, unless `cds.requires.auth.restrict_all_services` is `false`. As one endpoint serves all services, the roles are checked for each service queried in an operation. Users lacking them get an error with code `401` or `403` for that service, and the data of the other services. If every service requires roles, requests of users lacking all of them are rejected with status `401` or `403` before the operation is executed.
 
-The schema, and therefore introspection, covers all services. Every user who passes the endpoint's check can introspect the whole schema, including the services they can't access: all users if some services can be accessed without roles, else all users with the roles of at least one service. To prevent this, disable introspection in production, for example in a custom `server.js`:
+The schema, and therefore introspection, covers all services. Every user who passes the endpoint's check can introspect the whole schema, including the services they can't access: all users if some services can be accessed without roles, else all users with the roles of at least one service. Validation errors can also suggest names from the schema, such as `Did you mean "AdminService"?`. To prevent both, disable introspection and suggestions in production, for example in a custom `server.js`. The `hideSuggestions` option requires `graphql` 17, which this package depends on.
 
 ```js
 const cds = require('@sap/cds')
-const { NoSchemaIntrospectionCustomRule } = require('graphql')
-if (process.env.NODE_ENV === 'production') cds.env.protocols.graphql.validationRules = [NoSchemaIntrospectionCustomRule]
+const { NoSchemaIntrospectionCustomRule, validate, execute } = require('graphql')
+// NODE_ENV=production or a production profile, as for GraphiQL
+if (cds.env.profiles.some(p => p === 'production' || p === 'prod')) Object.assign(cds.env.protocols.graphql, {
+  validationRules: [NoSchemaIntrospectionCustomRule],
+  validate: (schema, document, rules) => validate(schema, document, rules, { hideSuggestions: true }),
+  execute: args => execute({ ...args, hideSuggestions: true }) // for values of variables
+})
 module.exports = cds.server
 ```
+
+The roles are checked by the resolvers of the schema that the adapter generates. If you configure a custom `schema`, its resolvers need to check the roles of the services they access.
 
 ## Limitations
 
