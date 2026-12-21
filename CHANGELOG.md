@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Unbounded processing time and memory usage for small queries that expand to exponentially many fields through nested fragment spreads
+- Logging of unmasked query text in production if the query can't be parsed. Such queries are logged as `***`
 
 ## Version 0.14.0 - 2025-10-24
 

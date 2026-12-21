@@ -119,6 +119,13 @@ describe('graphql - query logging in development', () => {
       expect(_format(_info[0])).toContain(secretTitle)
     })
 
+    test('Log should contain a query that cannot be parsed as is', async () => {
+      const title = 'visible'
+      const query = `{ AdminService { Books(filter: { title: { ne: "${title}" }) { nodes { title } } } }`
+      await POST('/graphql', { query })
+      expect(_format(_info[0])).toContain(query)
+    })
+
     test('Log should contain variables and their values', async () => {
       const query = gql`
         query ($filter: [AdminService_Books_filter]) {

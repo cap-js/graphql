@@ -171,6 +171,49 @@ describe('graphql - query logging with sanitization in production', () => {
       expect(_format(_info[0])).not.toContain(secretTitle)
     })
 
+    test('Log should contain the query with literal values replaced', async () => {
+      const secretTitle = 'secret'
+      const query = gql`
+        mutation {
+          AdminService {
+            Books {
+              create (input: { title: "${secretTitle}" }) {
+                title
+              }
+            }
+          }
+        }
+      `
+      await POST('/graphql', { query })
+      const log = _format(_info[0])
+      // Production logs are JSON, so the quotes of the replaced value are escaped
+      expect(log).toMatch(/create\(input: \\"\*\*\*\\"\)/)
+      expect(log).not.toContain(secretTitle)
+    })
+
+    test('Log should not contain any part of a query that cannot be parsed', async () => {
+      const secretTitle = 'secret'
+      // Unterminated string literal
+      const query = gql`
+        mutation {
+          AdminService {
+            Books {
+              create (input: { title: "${secretTitle} }) {
+                title
+              }
+            }
+          }
+        }
+      `
+      const response = await POST('/graphql', { query })
+      expect(response.data.errors[0].message).toMatch(/^Syntax Error/)
+      const log = _format(_info[0])
+      expect(log).toContain('POST')
+      expect(log).toContain('***')
+      expect(log).not.toContain(secretTitle)
+      expect(log).not.toContain('AdminService')
+    })
+
     test('Log should not contain variable values', async () => {
       const secretTitle = 'secret'
       const query = gql`
@@ -338,6 +381,29 @@ describe('graphql - query logging with sanitization in production', () => {
       `
       await GET(`/graphql?query=${query}`)
       expect(_format(_info[0])).not.toContain(secretTitle)
+    })
+
+    test('Log should not contain any part of a query that cannot be parsed', async () => {
+      const secretTitle = 'secret'
+      // Literal value without a closing brace for the enclosing input object
+      const query = gql`
+        query {
+          AdminService {
+            Books(filter: { title: { ne: "${secretTitle}" }) {
+              nodes {
+                title
+              }
+            }
+          }
+        }
+      `
+      const response = await GET(`/graphql?query=${query}`)
+      expect(response.data.errors[0].message).toMatch(/^Syntax Error/)
+      const log = _format(_info[0])
+      expect(log).toContain('GET')
+      expect(log).toContain('***')
+      expect(log).not.toContain(secretTitle)
+      expect(log).not.toContain('AdminService')
     })
 
     test('Log should not contain variable values', async () => {
