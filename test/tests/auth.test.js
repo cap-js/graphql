@@ -102,4 +102,16 @@ describe('graphql - service-level roles', () => {
       errors: [expect.objectContaining({ extensions: expect.objectContaining({ code: '403' }) })]
     })
   })
+
+  // For example, a schema returned with the execution arguments of the onSubscribe hook of graphql-http
+  test('roles are checked when executing a schema generated separately', async () => {
+    const { graphql } = require('graphql')
+    const { generateSchema4 } = require('../../lib/schema')
+    const schema = generateSchema4({ RequiresService: cds.services.RequiresService })
+    cds.context = { user: new cds.User({ id: 'user', roles: [] }) }
+    const contextValue = { req: { get: () => undefined, headers: {} }, errorFormatter: e => e }
+    const result = await graphql({ schema, source: booksOf('RequiresService'), contextValue })
+    expect(result.data).toEqual({ RequiresService: null })
+    expect(result.errors[0].extensions.code).toBe('403')
+  })
 })
