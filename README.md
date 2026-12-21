@@ -57,7 +57,7 @@ Only `false` disables a limit. Other values that are not positive integers, such
 
 ### Estimated Cost
 
-Every field costs 1, and the fields within `nodes` count once for every item of the connection's page. The page size is the connection's `top` argument if that is a positive integer, and otherwise the page size of the entity, determined like in the runtime from `@cds.query.limit` of the entity, of the service, or `cds.query.limit` (`default`, else `max`, else `1000`). Like in the runtime, `top` of the entities directly below a service is capped at their `max`, whereas `top` of nested to-many associations is not capped. As the runtime does not page nested to-many associations, their page size is an assumption rather than a bound. List results of mutations count once for every item of the `input` of `create`, and once for every item of a page for `update`. A `top` passed as a variable is resolved with the variables of the request, or its default value, during validation. Filters are not taken into account, as the estimate does not depend on the data. Nested connections multiply, for example:
+Every field costs 1, and the fields within `nodes` count once for every item of the connection's page. The page size is the connection's `top` argument if that is a positive integer, and otherwise the page size of the entity, determined like in the runtime from `@cds.query.limit` of the entity, of the service, or `cds.query.limit` (`default`, else `max`, else `1000`). Like in the runtime, `top` of the entities directly below a service is capped at their `max`, whereas `top` of nested to-many associations is not capped. As the runtime does not page nested to-many associations, their page size is an assumption rather than a bound, and is at least the page size of `cds.query.limit`. List results of mutations, i.e. of `create` and `update`, count once for every item of such a page. A `top` passed as a variable is resolved with the variables of the request, or its default value, during validation. Only the operation that is executed is checked, or all operations of the document if no operation name is given. Filters are not taken into account, as the estimate does not depend on the data. Nested connections multiply, for example:
 
 ```graphql
 {
@@ -86,7 +86,7 @@ With the default page size of `1000`, the default maximum cost admits a root con
 }
 ```
 
-Lists of the introspection schema depend on the size of the schema instead of a page size: `__Schema.types` and `__Schema.directives` count once for every type and directive of the schema, and `fields`, `inputFields`, `enumValues`, `interfaces`, `possibleTypes` and `args` count once for the largest number of such items of any type, field or directive in the schema. Other lists without a `top` argument count once. The standard introspection query, as used by GraphiQL, has an estimated cost of about 4.5·10^5 against a schema with 140 types.
+Lists of the introspection schema depend on the size of the schema instead of a page size: `__Schema.types` and `__Schema.directives` count once for every type and directive of the schema, and `fields`, `inputFields`, `enumValues`, `interfaces`, `possibleTypes` and `args` count once for the average number of such items of the types, fields and directives that have them. The standard introspection query, as used by GraphiQL, has an estimated cost of about 10^5 for a schema with 140 types, and of about 10^7 for 500 entities with 50 elements each.
 
 ### Errors
 

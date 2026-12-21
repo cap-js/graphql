@@ -184,6 +184,27 @@ describe('graphql - query limits with default configuration', () => {
     expect(dbQueries).toBe(0)
   })
 
+  test('only the executed operation of a document is checked', async () => {
+    const small = 'query Small { AdminService { Genres(top: 1) { nodes { ID } } } }'
+    let response = await POST('/graphql', {
+      query: `${small} query Large ${limitsQueries.nestedToMany(3)}`,
+      operationName: 'Small'
+    })
+    expect(response.data.errors).toBeUndefined()
+    expect(response.data.data.AdminService.Genres.nodes).toHaveLength(1)
+
+    // Without an operation name, all operations are checked
+    dbQueries = 0
+    response = await POST('/graphql', { query: `${small} query Large ${limitsQueries.nestedToMany(3)}` })
+    expect(response.data).toEqual({
+      errors: [expect.objectContaining({ extensions: expect.objectContaining({ code: 'QUERY_LIMIT_COST' }) })]
+    })
+    // and a document within the limits is rejected anyway, as the operation to execute is unknown
+    response = await POST('/graphql', { query: `${small} query Other ${limitsQueries.nestedToMany(1)}` })
+    expect(response.data).toEqual({ errors: [expect.objectContaining({ message: 'Unable to detect operation AST' })] })
+    expect(dbQueries).toBe(0)
+  })
+
   test('realistic nested query with fragments and aliases is executed', async () => {
     // Depth 12, reusing fragments on several levels, with an estimated cost of about 10^7,
     // as top limits the root read and leaves two unpaged nested to-many levels

@@ -297,35 +297,51 @@ describe('graphql - query limits rules', () => {
       expect(fieldDefinition(queryType, 'AdminService')).toBe(queryType.getFields().AdminService)
     })
 
-    test('lists of the introspection schema are multiplied by their largest size in the schema', () => {
+    test('lists of the introspection schema are multiplied by their average size in the schema', () => {
       const types = Object.values(bookshopSchema.getTypeMap())
-      const maxFields = Math.max(
-        ...types.filter(t => t.getFields && !t.getValues).map(t => Object.keys(t.getFields()).length)
-      )
-      // __schema + types + number of types * (name + fields + largest number of fields * name)
-      expect(_cost('{ __schema { types { name fields { name } } } }')).toBe(2 + types.length * (2 + maxFields))
+      const withFields = types.filter(t => t.getFields && t.getInterfaces)
+      const total = withFields.reduce((sum, t) => sum + Object.keys(t.getFields()).length, 0)
+      const fields = Math.ceil(total / withFields.length)
+      // __schema + types + number of types * (name + fields + average number of fields * name)
+      expect(_cost('{ __schema { types { name fields { name } } } }')).toBe(2 + types.length * (2 + fields))
       // A single type is not a list
-      expect(_cost('{ __type(name: "AdminService_Books") { fields { name } } }')).toBe(2 + maxFields)
+      expect(_cost('{ __type(name: "AdminService_Books") { fields { name } } }')).toBe(2 + fields)
     })
 
     test('nested introspection lists multiply', () => {
       const nested = levels =>
         `{ __schema { types { ${'fields { type { '.repeat(levels)}name${' } }'.repeat(levels)} } } }`
-      const errors = validate(bookshopSchema, parse(nested(6)), getValidationRules(DEFAULT_LIMITS))
+      // About 5.5 * 10^6 for 6 levels and 1.4 * 10^8 for 8 levels, at a depth of 19
+      expect(validate(bookshopSchema, parse(nested(6)), getValidationRules(DEFAULT_LIMITS))).toEqual([])
+      const errors = validate(bookshopSchema, parse(nested(8)), getValidationRules(DEFAULT_LIMITS))
       expect(errors).toHaveLength(1)
-      expect(errors[0].message).toMatch(/maximum estimated cost of 100000000/)
+      expect(errors[0].message).toMatch(/maximum estimated cost of 100000000 \(found 1\d{8}\)/)
     })
 
-    test('standard introspection query is far below the default maximum cost', () => {
+    const _introspectionCost = schema => {
       const document = parse(getIntrospectionQuery())
-      expect(validate(bookshopSchema, document, getValidationRules(DEFAULT_LIMITS))).toEqual([])
+      expect(validate(schema, document, getValidationRules(DEFAULT_LIMITS))).toEqual([])
       const fragments = _fragments(document)
-      const result = createSelectionSetAnalyzer(name => fragments[name], undefined, {
-        schema: bookshopSchema
-      })(document.definitions[0].selectionSet, bookshopSchema.getQueryType())
-      // About 4.5 * 10^5 for the 142 types of the bookshop schema
-      expect(result.cost).toBeGreaterThan(result.fields)
-      expect(result.cost).toBeLessThan(1_000_000)
+      return createSelectionSetAnalyzer(name => fragments[name], undefined, { schema })(
+        document.definitions[0].selectionSet,
+        schema.getQueryType()
+      ).cost
+    }
+
+    test('standard introspection query is far below the default maximum cost', () => {
+      // About 10^5 for the 142 types of the bookshop schema
+      expect(_introspectionCost(bookshopSchema)).toBeLessThan(1_000_000)
+    })
+
+    test('standard introspection query of a large schema is within the default maximum cost', () => {
+      const elements = Array.from({ length: 49 }, (_, i) => `e${i} : String;`).join(' ')
+      const entities = Array.from({ length: 500 }, (_, i) => `entity E${i} { key ID : Integer; ${elements} }`)
+      const schema = cds
+        .compile(cds.compile(`@graphql service Large { ${entities.join('\n')} }`))
+        .to.gql({ as: 'object' })
+      expect(Object.keys(schema.getTypeMap()).length).toBeGreaterThan(3000)
+      // About 1.1 * 10^7 for 500 entities with 50 elements each
+      expect(_introspectionCost(schema)).toBeLessThan(DEFAULT_LIMITS.cost / 5)
     })
 
     test('fields named like Object.prototype members are resolved from the schema', async () => {
@@ -354,7 +370,7 @@ describe('graphql - query limits rules', () => {
             key ID : Integer;
             items : Composition of many Small on items.up = $self;
           }
-          entity Small { key ID : Integer; up : Association to Large; name : String; }
+          entity Small @(cds.query.limit: 5) { key ID : Integer; up : Association to Large; name : String; }
         }
       `)
       const linked = cds.linked(csn)
@@ -373,36 +389,25 @@ describe('graphql - query limits rules', () => {
       expect(_paged('{ PagedService { Large { nodes { ID } } } }')).toBe(2 + 20 * 2)
       expect(_paged('{ PagedService { Large(top: 4000) { nodes { ID } } } }')).toBe(2 + 4000 * 2)
       expect(_paged('{ PagedService { Large(top: 9000) { nodes { ID } } } }')).toBe(2 + 5000 * 2)
-      // Without annotations, the global page sizes apply
+      // Without a max, the global max applies
+      expect(_paged('{ PagedService { Small { nodes { ID } } } }')).toBe(2 + 5 * 2)
       expect(_paged('{ PagedService { Small(top: 4000) { nodes { ID } } } }')).toBe(2 + 1000 * 2)
+      // Nested reads are not paged by the runtime, so a smaller page size of the entity does not apply
       expect(_paged('{ PagedService { Large(top: 1) { nodes { items { nodes { name } } } } } }')).toBe(
         2 + 1 * (2 + 1000 * 2)
       )
     })
 
-    test('list results of mutations are multiplied', () => {
-      const _mutation = (query, variables) => {
-        const document = parse(query)
-        return createSelectionSetAnalyzer(() => {}, undefined, { schema: bookshopSchema, variables })(
-          document.definitions[0].selectionSet,
-          bookshopSchema.getMutationType()
-        ).cost
-      }
-      // ID + author + books + 1000 * (nodes + title)
-      const book = 1 + 1 + 1 + 1000 * 2
-      const selection = '{ ID author { books { nodes { title } } } }'
-      // AdminService + Books + create + items * book
-      expect(
-        _mutation(`mutation { AdminService { Books { create(input: [{ ID: 1 }, { ID: 2 }]) ${selection} } } }`)
-      ).toBe(3 + 2 * book)
-      expect(_mutation(`mutation { AdminService { Books { create(input: { ID: 1 }) ${selection} } } }`)).toBe(3 + book)
-      const create = `mutation ($input: [AdminService_Books_C]!) { AdminService { Books { create(input: $input) ${selection} } } }`
-      expect(_mutation(create, { input: [{ ID: 1 }, { ID: 2 }, { ID: 3 }] })).toBe(3 + 3 * book)
-      // Unknown variables count as a page
-      expect(_mutation(create)).toBe(3 + 1000 * book)
-      // Update applies its input to all matches of its filter
-      const update = `mutation { AdminService { Books { update(filter: { ID: { gt: 0 } }, input: { stock: 1 }) ${selection} } } }`
-      expect(_mutation(update)).toBe(3 + 1000 * book)
+    test('list results of mutations are multiplied by the page size', () => {
+      const document = parse(
+        'mutation { AdminService { Books { create(input: { ID: 1 }) { ID author { books { nodes { title } } } } } } }'
+      )
+      const { cost } = createSelectionSetAnalyzer(() => {}, undefined, { schema: bookshopSchema })(
+        document.definitions[0].selectionSet,
+        bookshopSchema.getMutationType()
+      )
+      // AdminService + Books + create + 1000 * (ID + author + books + 1000 * (nodes + title))
+      expect(cost).toBe(3 + 1000 * (3 + 1000 * 2))
     })
 
     test('page size follows cds.env.query.limit', () => {
@@ -459,6 +464,17 @@ describe('graphql - query limits rules', () => {
         'QUERY_LIMIT_ALIASES',
         'QUERY_LIMIT_FIELDS'
       ])
+    })
+
+    test('only the executed operation is checked if it is known', () => {
+      const document = parse(`query Small { AdminService { Genres(top: 1) { nodes { ID } } } }
+        query Large ${limitsQueries.nestedToMany(3)}`)
+      const _errors = request => validate(bookshopSchema, document, getValidationRules(DEFAULT_LIMITS, request))
+      expect(_errors({ operationName: 'Small' })).toEqual([])
+      expect(_errors({ operationName: 'Large' })).toHaveLength(1)
+      // Without request or operation name, every operation is checked
+      expect(_errors()).toHaveLength(1)
+      expect(_errors({})).toHaveLength(1)
     })
 
     test('variables named like Object.prototype members are resolved during validation', () => {
