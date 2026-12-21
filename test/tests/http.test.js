@@ -26,8 +26,30 @@ describe('GraphQL express json parser error scenario', () => {
       })
     } catch (err) {
       expect(err.status).toBe(400)
-      expect(err.response.data.error.message).toMatch(/JSON/i)
+      // Errors raised before the operation is executed are returned in the GraphQL response format
+      expect(err.response.data).toEqual({
+        errors: [
+          expect.objectContaining({
+            message: expect.stringMatching(/JSON/i),
+            extensions: expect.objectContaining({ code: '400' })
+          })
+        ]
+      })
       expect(_format(_error[0])).toMatch(/Invalid ?JSON/)
     }
+  })
+
+  // Other body parser errors keep their status instead of being reported as invalid JSON
+  test('should keep the status of a request body exceeding the size limit', async () => {
+    const response = await axios.request({
+      method: 'POST',
+      url: `/graphql`,
+      data: { query: '{ __typename }', variables: { padding: 'x'.repeat(200 * 1024) } },
+      validateStatus: false
+    })
+    expect(response.status).toBe(413)
+    expect(response.data).toEqual({
+      errors: [expect.objectContaining({ extensions: expect.objectContaining({ code: '413' }) })]
+    })
   })
 })

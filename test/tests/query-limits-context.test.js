@@ -11,13 +11,13 @@ describe('graphql - query limits with a custom context', () => {
 
   // graphql-http also accepts a function that returns the context, which cannot be configured via cds.env
   cds.on('served', () => {
-    const adapter = GraphQLAdapter({
+    const adapter = new GraphQLAdapter({
       services: { AdminService: cds.services.AdminService },
       limits: { depth: 30 },
       graphiql: false,
       context: () => ({ custom: true })
     })
-    cds.app.use('/graphql-context-function', cds.middlewares.before, adapter, cds.middlewares.after)
+    cds.app.use('/graphql-context-function', cds.middlewares.before, adapter.router, cds.middlewares.after)
   })
 
   const { axios, POST } = cds.test(path.join(__dirname, '../resources/bookshop-graphql'))

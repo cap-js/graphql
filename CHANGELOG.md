@@ -25,9 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Behavior change:** GraphiQL is disabled by default in production (`NODE_ENV=production` or a `production`/`prod` profile in `CDS_ENV`, e.g. `CDS_ENV=prod,hybrid`), aligned with the CAP index page. Set `cds.protocols.graphql.graphiql: true` to enable it in production.
 - GraphiQL assets are loaded with exact versions and subresource integrity hashes
 - GraphiQL page is served with a restrictive, nonce-based `Content-Security-Policy`, as well as `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and `Cache-Control: no-store` headers
+- Errors raised before a GraphQL operation is executed, for example for an invalid JSON body, are returned in the GraphQL response format `{ errors: [...] }` instead of `{ error: {...} }`. The HTTP status code is unchanged.
+- The GraphQL request handler is created once at startup instead of for every request
 
 ### Fixed
 
+- Request body errors other than invalid JSON, for example a body exceeding the size limit, are returned with their own status code, for example 413, instead of 400
 - Unbounded processing time and memory usage for small queries that expand to exponentially many fields through nested fragment spreads
 
 ## Version 0.14.0 - 2025-10-24
