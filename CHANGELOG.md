@@ -28,9 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GraphiQL page is served with a restrictive, nonce-based `Content-Security-Policy`, as well as `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and `Cache-Control: no-store` headers
 - Errors raised before a GraphQL operation is executed, for example for an invalid JSON body, are returned in the GraphQL response format `{ errors: [...] }` instead of `{ error: {...} }`. The HTTP status code is unchanged.
 - The GraphQL request handler is created once at startup instead of for every request
+- **Behavior change:** errors of GraphQL operations are logged on the `graphql` logger instead of the generic `cds` logger, and the configured level of the `graphql` logger applies. Configure it with `cds.log.levels.graphql`, for example `"warn"`.
+- Errors are normalized and localized with the error helpers of the base protocol adapter on `@sap/cds` 10, instead of an internal module of the OData adapter
 
 ### Fixed
 
+- Errors of GraphQL operations are logged as well if the level of the generic `cds` logger is `warn` or `error`
+- `cds.env.server.keep_error_stack` keeps stack traces in error responses in production, as for OData and REST. The default error formatter adds them as in development.
+- The configured `errorFormatter` is applied if a custom `context` is configured as well
 - Request body errors other than invalid JSON, for example a body exceeding the size limit, are returned with their own status code, for example 413, instead of 400
 - Unbounded processing time and memory usage for small queries that expand to exponentially many fields through nested fragment spreads
 
