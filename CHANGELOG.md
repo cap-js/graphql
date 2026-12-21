@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Logging of unmasked values in production:
   - Queries that can't be parsed, or aren't strings, are logged as `***`
   - Literal values are masked in all positions of logged queries, including default values of variables
-  - Values quoted in logged syntax, validation and variable errors are masked. The response to the client is unchanged
+  - Syntax, validation and variable errors are logged with category and position only, without message and stack trace. The response to the client is unchanged
 
 ## Version 0.14.0 - 2025-10-24
 
