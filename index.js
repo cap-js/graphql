@@ -21,6 +21,8 @@ const collectServicesAndMountAdapter = (srv, options) => {
     })
   }
   services[srv.name] = srv
+  // All services are served on a single endpoint, rather than on a path per service
+  for (const endpoint of srv.endpoints ?? []) if (endpoint.kind === 'graphql') endpoint.path = options.path
 }
 
 module.exports = collectServicesAndMountAdapter

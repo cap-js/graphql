@@ -156,4 +156,37 @@ describe('graphql - annotations', () => {
       expect(response.data).not.toHaveProperty('errors')
     })
   })
+
+  describe('endpoints', () => {
+    const graphql = '/custom-graphql-path'
+
+    test('services are listed with the single GraphQL endpoint', () => {
+      for (const name of ['AnnotatedWithAtGraphQL', 'AnnotatedWithAtProtocolString', 'AnnotatedWithODataAndGraphQL']) {
+        expect(cds.services[name].endpoints).toContainEqual({ kind: 'graphql', path: graphql })
+      }
+    })
+
+    test('endpoints of other protocols are unchanged', async () => {
+      const { endpoints } = cds.services.AnnotatedWithODataAndGraphQL
+      const odata = endpoints.find(ep => ep.kind === 'odata')
+      expect(odata.path).not.toBe(graphql)
+      expect((await axios.get(odata.path + '/A')).status).toBe(200)
+    })
+
+    test('the GraphQL endpoint serves the services', async () => {
+      const query = gql`
+        {
+          AnnotatedWithODataAndGraphQL {
+            A {
+              nodes {
+                id
+              }
+            }
+          }
+        }
+      `
+      const response = await POST(graphql, { query })
+      expect(response.data).toEqual({ data: { AnnotatedWithODataAndGraphQL: { A: { nodes: [] } } } })
+    })
+  })
 })

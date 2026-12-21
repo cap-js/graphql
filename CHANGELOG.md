@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `srv.endpoints` of services served via GraphQL contain the GraphQL endpoint, for example `/graphql`, instead of a path per service that isn't served. This applies to the paths shown at server startup and on the index page, and to `srv.path` of services that are only served via GraphQL.
 - Errors of GraphQL operations are logged as well if the level of the generic `cds` logger is `warn` or `error`
 - `cds.env.server.keep_error_stack` keeps stack traces in error responses in production, as for OData and REST. The default error formatter adds them as in development.
 - The configured `errorFormatter` is applied if a custom `context` is configured as well

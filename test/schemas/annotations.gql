@@ -202,6 +202,40 @@ type AnnotatedWithAtProtocolString_input {
   A: AnnotatedWithAtProtocolString_A_input
 }
 
+type AnnotatedWithODataAndGraphQL {
+  A(filter: [AnnotatedWithODataAndGraphQL_A_filter], orderBy: [AnnotatedWithODataAndGraphQL_A_orderBy], skip: Int, top: Int): AnnotatedWithODataAndGraphQL_A_connection
+}
+
+type AnnotatedWithODataAndGraphQL_A {
+  id: ID
+}
+
+input AnnotatedWithODataAndGraphQL_A_C {
+  id: ID
+}
+
+type AnnotatedWithODataAndGraphQL_A_connection {
+  nodes: [AnnotatedWithODataAndGraphQL_A]
+  totalCount: Int
+}
+
+input AnnotatedWithODataAndGraphQL_A_filter {
+  id: [ID_filter]
+}
+
+type AnnotatedWithODataAndGraphQL_A_input {
+  create(input: [AnnotatedWithODataAndGraphQL_A_C]!): [AnnotatedWithODataAndGraphQL_A]
+  delete(filter: [AnnotatedWithODataAndGraphQL_A_filter]!): Int
+}
+
+input AnnotatedWithODataAndGraphQL_A_orderBy {
+  id: SortDirection
+}
+
+type AnnotatedWithODataAndGraphQL_input {
+  A: AnnotatedWithODataAndGraphQL_A_input
+}
+
 input ID_filter {
   eq: ID
   ge: ID
@@ -219,6 +253,7 @@ type Mutation {
   AnnotatedWithAtProtocolObjectWithKeyAndValue: AnnotatedWithAtProtocolObjectWithKeyAndValue_input
   AnnotatedWithAtProtocolString: AnnotatedWithAtProtocolString_input
   AnnotatedWithAtProtocolStringList: AnnotatedWithAtProtocolStringList_input
+  AnnotatedWithODataAndGraphQL: AnnotatedWithODataAndGraphQL_input
 }
 
 type Query {
@@ -228,6 +263,7 @@ type Query {
   AnnotatedWithAtProtocolObjectWithKeyAndValue: AnnotatedWithAtProtocolObjectWithKeyAndValue
   AnnotatedWithAtProtocolString: AnnotatedWithAtProtocolString
   AnnotatedWithAtProtocolStringList: AnnotatedWithAtProtocolStringList
+  AnnotatedWithODataAndGraphQL: AnnotatedWithODataAndGraphQL
 }
 
 enum SortDirection {
