@@ -74,7 +74,7 @@ GraphiQL loads its assets from `unpkg.com` with pinned versions and subresource 
 
 The roles required by a service are checked as for OData and REST: `@requires`, or else the roles in `@restrict`, and in production `authenticated-user` for services without either, unless `cds.requires.auth.restrict_all_services` is `false`. As one endpoint serves all services, the roles are checked for each service queried in an operation. Users lacking them get an error with code `401` or `403` for that service, and the data of the other services. If every service requires roles, requests of users lacking all of them are rejected with status `401` or `403` before the operation is executed.
 
-The schema, and therefore introspection, covers all services. If some services can be accessed without roles, users without roles can introspect the schema, including the services they can't access. To prevent this, disable introspection in production, for example in a custom `server.js`:
+The schema, and therefore introspection, covers all services. Every user who passes the endpoint's check can introspect the whole schema, including the services they can't access: all users if some services can be accessed without roles, else all users with the roles of at least one service. To prevent this, disable introspection in production, for example in a custom `server.js`:
 
 ```js
 const cds = require('@sap/cds')
