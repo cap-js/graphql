@@ -57,7 +57,7 @@ Only `false` disables a limit. Other values that are not positive integers, such
 
 ### Estimated Cost
 
-Every field costs 1, and the fields within `nodes` count once for every item of the connection's page. The page size is the connection's `top` argument if that is a positive integer, and otherwise the page size configured via `cds.query.limit` (`default`, else `max`, else `1000`). A `top` passed as a variable counts as the page size during validation, and with its value before the query is executed. Filters are not taken into account, as the estimate does not depend on the data. Nested connections multiply, for example:
+Every field costs 1, and the fields within `nodes` count once for every item of the connection's page. The page size is the connection's `top` argument if that is a positive integer, and otherwise the page size configured via `cds.query.limit` (`default`, else `max`, else `1000`). Like in the runtime, `top` of the entities directly below a service is capped at `cds.query.limit.max`, whereas `top` of nested to-many associations is not capped. A `top` passed as a variable counts as the page size during validation, and the whole operation is checked again with the variable values before any of it is executed. Filters are not taken into account, as the estimate does not depend on the data. Nested connections multiply, for example:
 
 ```graphql
 {

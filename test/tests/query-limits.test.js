@@ -121,6 +121,42 @@ describe('graphql - query limits with default configuration', () => {
     expect(response.data.data.AdminService.Authors.nodes.length).toBeGreaterThan(0)
   })
 
+  test('root fields sharing a top variable are checked together before reaching the database', async () => {
+    const aliases = count => Array.from({ length: count }, (_, i) => `a${i}: Authors { ...Nested }`).join(' ')
+    const query = count => gql`
+      query ($top: Int) {
+        AdminService {
+          ${aliases(count)}
+        }
+      }
+      fragment Nested on AdminService_Authors_connection {
+        nodes {
+          books(top: $top) {
+            nodes {
+              author {
+                books {
+                  nodes {
+                    title
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    `
+    // A single root field with top: 2000 is within the limit, 40 of them are not
+    let response = await POST('/graphql', { query: query(1), variables: { top: 2000 } })
+    expect(response.data.errors).toBeUndefined()
+
+    dbQueries = 0
+    response = await POST('/graphql', { query: query(40), variables: { top: 2000 } })
+    expect(response.data.errors).toEqual([
+      expect.objectContaining({ message: expect.stringMatching(/maximum estimated cost of 100000000000/) })
+    ])
+    expect(dbQueries).toBe(0)
+  })
+
   test('realistic nested query with fragments and aliases is executed', async () => {
     // Depth 12, reusing fragments on several levels, with an estimated cost of about 10^10
     const query = gql`

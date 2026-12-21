@@ -19,6 +19,7 @@ const fakeInfoObject = (document, schema, parentTypeName, variables) => {
   )
   return {
     fieldNodes: operationDefinition.selectionSet.selections,
+    operation: operationDefinition,
     schema,
     parentType: schema.getType(parentTypeName),
     // graphql@17 nests coerced runtime variable values under `.coerced`; graphql@16 exposes them directly

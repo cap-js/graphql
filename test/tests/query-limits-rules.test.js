@@ -2,7 +2,7 @@ describe('graphql - query limits rules', () => {
   const cds = require('@sap/cds')
   // Load @cap-js/graphql plugin to ensure .to.gql and .to.graphql compile targets are registered
   require('../../cds-plugin')
-  const { parse, validate, getIntrospectionQuery, GraphQLError } = require('graphql')
+  const { parse, validate, getIntrospectionQuery, getNamedType, GraphQLError } = require('graphql')
   const {
     DEFAULT_LIMITS,
     resolveLimits,
@@ -11,6 +11,8 @@ describe('graphql - query limits rules', () => {
     MaxCostRule,
     createSelectionSetAnalyzer,
     defaultPageSize,
+    maxPageSize,
+    fieldDefinition,
     assertWithinLimits
   } = require('../../lib/queryLimits')
   const enrich = require('../../lib/resolvers/parse/ast/enrich')
@@ -220,12 +222,30 @@ describe('graphql - query limits rules', () => {
     })
 
     test('variables resolve top if their values are known', () => {
-      const query = 'query ($top: Int) { AdminService { Books(top: $top) { nodes { title } } } }'
-      expect(_cost(query, { variables: { top: 5 } })).toBe(2 + 5 * 2)
+      const query =
+        'query ($top: Int) { AdminService { Books(top: 1) { nodes { genre { children(top: $top) { nodes { name } } } } } } }'
+      // AdminService + Books + nodes + genre + children + top * (nodes + name)
+      expect(_cost(query, { variables: { top: 5 } })).toBe(5 + 5 * 2)
       // Nested connections are not capped at the page size, so larger values count as they are
-      expect(_cost(query, { variables: { top: 5000 } })).toBe(2 + 5000 * 2)
-      expect(_cost(query, { variables: { top: -1 } })).toBe(2 + 1000 * 2)
-      expect(_cost(query, { variables: {} })).toBe(2 + 1000 * 2)
+      expect(_cost(query, { variables: { top: 5000 } })).toBe(5 + 5000 * 2)
+      expect(_cost(query, { variables: { top: -1 } })).toBe(5 + 1000 * 2)
+      expect(_cost(query, { variables: {} })).toBe(5 + 1000 * 2)
+    })
+
+    test('top of root reads is capped at the maximum page size like in the runtime', () => {
+      expect(_cost('{ AdminService { Books(top: 5000) { nodes { title } } } }')).toBe(2 + 1000 * 2)
+      expect(_cost('{ AdminService { Books(top: 5000) { nodes { title } } } }', { maxPageSize: 2000 })).toBe(
+        2 + 2000 * 2
+      )
+      expect(
+        _cost('query ($top: Int) { AdminService { Books(top: $top) { nodes { title } } } }', {
+          variables: { top: 5000 }
+        })
+      ).toBe(2 + 1000 * 2)
+      // Paging disabled
+      expect(_cost('{ AdminService { Books(top: 5000) { nodes { title } } } }', { maxPageSize: Infinity })).toBe(
+        2 + 5000 * 2
+      )
     })
 
     test('aliases, fragment spreads and inline fragments are counted where they are spread', () => {
@@ -269,7 +289,16 @@ describe('graphql - query limits rules', () => {
       expect(_cost(query)).toBe(1 + a + b + c)
     })
 
+    test('meta fields resolve to their introspection types', () => {
+      const queryType = bookshopSchema.getQueryType()
+      expect(getNamedType(fieldDefinition(queryType, '__schema').type)).toBe(bookshopSchema.getType('__Schema'))
+      expect(getNamedType(fieldDefinition(queryType, '__type').type)).toBe(bookshopSchema.getType('__Type'))
+      expect(fieldDefinition(queryType, 'AdminService')).toBe(queryType.getFields().AdminService)
+    })
+
     test('lists of the introspection schema are not multiplied', () => {
+      // __schema.types and __Type.fields are lists, but their parent fields have no top argument
+      expect(_cost('{ __schema { types { name fields { name } } } }')).toBe(5)
       const document = parse(getIntrospectionQuery())
       const errors = validate(bookshopSchema, document, getValidationRules(DEFAULT_LIMITS))
       expect(errors).toEqual([])
@@ -283,13 +312,16 @@ describe('graphql - query limits rules', () => {
       const { limit } = cds.env.query
       try {
         expect(defaultPageSize()).toBe(1000)
+        expect(maxPageSize()).toBe(1000)
         cds.env.query.limit = { default: 50, max: 200 }
         expect(defaultPageSize()).toBe(50)
+        expect(maxPageSize()).toBe(200)
         cds.env.query.limit = { default: 500, max: 200 }
         expect(defaultPageSize()).toBe(200)
         // Paging disabled
         cds.env.query.limit = { max: false }
         expect(defaultPageSize()).toBe(1000)
+        expect(maxPageSize()).toBe(Infinity)
       } finally {
         cds.env.query.limit = limit
       }
@@ -405,6 +437,62 @@ describe('graphql - query limits rules', () => {
       expect(() => assertWithinLimits(info)).toThrow(/maximum estimated cost of 100000000000/)
       info = fakeInfoObject(parse(query), bookshopSchema, 'Query', { top: 10 })
       expect(() => assertWithinLimits(info)).not.toThrow()
+    })
+
+    test('root fields are checked together with the variable values of the operation', () => {
+      const query = count => gql`
+        query ($top: Int) {
+          AdminService {
+            ${Array.from({ length: count }, (_, i) => `a${i}: Authors { ...Nested }`).join(' ')}
+          }
+        }
+        fragment Nested on AdminService_Authors_connection {
+          nodes { books(top: $top) { nodes { author { books { nodes { title } } } } } }
+        }
+      `
+      // Validation counts $top as the page size of 1000
+      expect(validate(bookshopSchema, parse(query(40)), getValidationRules(DEFAULT_LIMITS))).toEqual([])
+      // Each alias costs about 4 * 10^9 with top: 2000, which is within the limit for a single one
+      let info = fakeInfoObject(parse(query(1)), bookshopSchema, 'Query', { top: 2000 })
+      expect(() => assertWithinLimits(info)).not.toThrow()
+      // but not for 40 of them, even if checked from a single root field
+      info = fakeInfoObject(parse(query(40)), bookshopSchema, 'Query', { top: 2000 })
+      expect(() => assertWithinLimits(info)).toThrow(/maximum estimated cost of 100000000000 \(found 160240080041\)/)
+    })
+
+    test('the operation is analyzed once per execution', () => {
+      const document = parse(gql`
+        {
+          a: AdminService {
+            Genres {
+              ...G
+            }
+          }
+          b: AdminService {
+            Genres {
+              ...G
+            }
+          }
+        }
+        fragment G on AdminService_Genres_connection {
+          nodes {
+            ID
+          }
+        }
+      `)
+      const info = fakeInfoObject(document, bookshopSchema, 'Query')
+      let lookups = 0
+      info.fragments = new Proxy(info.fragments, { get: (target, name) => (lookups++, target[name]) })
+      const [a, b] = info.fieldNodes
+      assertWithinLimits({ ...info, fieldNodes: [a] })
+      const lookupsOfOneAnalysis = lookups
+      expect(lookupsOfOneAnalysis).toBeGreaterThan(0)
+      // Another root field of the same execution, i.e. with the same variable values, reuses the analysis
+      assertWithinLimits({ ...info, fieldNodes: [b] })
+      expect(lookups).toBe(lookupsOfOneAnalysis)
+      // Another execution has its own variable values
+      assertWithinLimits({ ...info, fieldNodes: [a], variableValues: { ...info.variableValues } })
+      expect(lookups).toBe(2 * lookupsOfOneAnalysis)
     })
 
     test('documents within the limits are expanded', () => {

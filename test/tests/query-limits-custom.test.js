@@ -96,11 +96,12 @@ describe('graphql - query limits with custom configuration', () => {
   })
 
   test('configured maximum cost is applied', async () => {
-    // AdminService + Genres + top * (nodes + ID)
-    let response = await POST('/graphql', { query: '{ AdminService { Genres(top: 7499) { nodes { ID } } } }' })
+    const query = top => `{ AdminService { Authors(top: 1) { nodes { books(top: ${top}) { nodes { ID } } } } } }`
+    // AdminService + Authors + nodes + books + top * (nodes + ID)
+    let response = await POST('/graphql', { query: query(7498) })
     expect(response.data.errors).toBeUndefined()
 
-    response = await POST('/graphql', { query: '{ AdminService { Genres(top: 7500) { nodes { ID } } } }' })
+    response = await POST('/graphql', { query: query(7499) })
     expect(response.data).toEqual({
       errors: [
         expect.objectContaining({
