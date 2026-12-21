@@ -401,9 +401,9 @@ describe('graphql - query limits rules', () => {
       `)
       const linked = cds.linked(csn)
       const schema = cds.compile(csn).to.gql({ as: 'object' })
-      // Like the services served by the adapter
-      const entities = linked.definitions['PagedService'].entities
-      bindPageSizes(schema, { PagedService: { reflect: filter => Object.values(entities).filter(filter) } })
+      // A service instance like the ones served by the adapter
+      const service = new cds.ApplicationService('PagedService', linked)
+      bindPageSizes(schema, { PagedService: service })
       const _paged = query => {
         const document = parse(query)
         return createSelectionSetAnalyzer(() => {}, undefined, { schema })(
