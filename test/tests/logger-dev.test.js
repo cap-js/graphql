@@ -11,13 +11,16 @@ describe('graphql - query logging in development', () => {
   const _format = e => util.formatWithOptions({ colors: false, depth: null }, ...(Array.isArray(e) ? e : [e]))
 
   let _info = []
+  let _error = []
 
   beforeEach(() => {
     console.info = (...s) => _info.push(s) // eslint-disable-line no-console
+    console.error = (...s) => _error.push(s) // eslint-disable-line no-console
   })
 
   afterEach(() => {
     _info = []
+    _error = []
   })
 
   describe('POST requests', () => {
@@ -117,6 +120,26 @@ describe('graphql - query logging in development', () => {
       `
       await POST('/graphql', { query })
       expect(_format(_info[0])).toContain(secretTitle)
+    })
+
+    test('Log should contain a query that cannot be parsed as is', async () => {
+      const title = 'visible'
+      const query = `{ AdminService { Books(filter: { title: { ne: "${title}" }) { nodes { title } } } }`
+      await POST('/graphql', { query })
+      expect(_format(_info[0])).toContain(query)
+    })
+
+    test('Log should contain a query that is not a string as is', async () => {
+      const response = await POST('/graphql', { query: { title: 'visible' } })
+      expect(response.status).toEqual(400)
+      expect(_format(_info[0])).toContain("{ title: 'visible' }")
+    })
+
+    test('Error log should contain literal values', async () => {
+      const title = 'visible'
+      const query = `{ AdminService { Books(filter: { title: { ne: "a" "${title}" } }) { nodes { title } } } }`
+      await POST('/graphql', { query })
+      expect(_format(_error[0])).toContain(`Syntax Error: Expected Name, found String "${title}".`)
     })
 
     test('Log should contain variables and their values', async () => {

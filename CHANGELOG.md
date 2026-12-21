@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Unbounded processing time and memory usage for small queries that expand to exponentially many fields through nested fragment spreads
+- Logging of unmasked values in production:
+  - Queries that can't be parsed, or aren't strings, are logged as `***`
+  - Literal values are masked in all positions of logged queries, including default values of variables
+  - Syntax, validation and variable errors are logged with category and position only, without message and stack trace. The response to the client is unchanged
 
 ## Version 0.14.0 - 2025-10-24
 
