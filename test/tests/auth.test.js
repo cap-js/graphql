@@ -2,6 +2,16 @@ describe('graphql - service-level roles', () => {
   const cds = require('@sap/cds')
   const path = require('path')
 
+  // An adapter configured with a schema of its own, which must not replace the one the roles are bound to
+  cds.on('served', () => {
+    const GraphQLAdapter = require('../../lib/GraphQLAdapter')
+    const { generateSchema4 } = require('../../lib/schema')
+    // With a public service, the endpoint itself isn't restricted, so only the check per service applies
+    const services = { PublicService: cds.services.PublicService, RequiresService: cds.services.RequiresService }
+    const adapter = new GraphQLAdapter({ services, graphiql: false, schema: generateSchema4(services) })
+    cds.app.use('/graphql-schema-option', cds.middlewares.before, adapter.router, cds.middlewares.after)
+  })
+
   const { axios, POST } = cds.test(path.join(__dirname, '../resources/auth'))
   // Prevent axios from throwing errors for non 2xx status codes
   axios.defaults.validateStatus = false
@@ -83,5 +93,13 @@ describe('graphql - service-level roles', () => {
   test('the endpoint itself is not restricted if any service has no roles', async () => {
     const response = await POST('/graphql', { query: '{ __typename }' })
     expect(response.data).toEqual({ data: { __typename: 'Query' } })
+  })
+
+  test('roles are checked even if a schema is passed in the options', async () => {
+    const response = await POST('/graphql-schema-option', { query: booksOf('RequiresService') }, as('user'))
+    expect(response.data).toEqual({
+      data: { RequiresService: null },
+      errors: [expect.objectContaining({ extensions: expect.objectContaining({ code: '403' }) })]
+    })
   })
 })

@@ -1,13 +1,20 @@
+// ActionsService has no roles, but is left out of the schema, so it doesn't turn off the endpoint check
 describe('graphql - endpoint roles if all services require roles', () => {
   const cds = require('@sap/cds')
   const path = require('path')
 
-  const { axios, POST } = cds.test('serve', 'srv/restricted.cds').in(path.join(__dirname, '../resources/auth'))
+  const { axios, POST } = cds
+    .test('serve', 'srv/restricted.cds', 'srv/actions.cds')
+    .in(path.join(__dirname, '../resources/auth'))
   // Prevent axios from throwing errors for non 2xx status codes
   axios.defaults.validateStatus = false
 
   const as = username => ({ auth: { username, password: '' } })
   const query = '{ RequiresService { Books { nodes { title } } } }'
+
+  test('ActionsService is served', () => {
+    expect(cds.services.ActionsService).toBeDefined()
+  })
 
   // Rejected before the operation is executed, with the same status codes as OData and REST
   test('anonymous users get 401 with a login challenge', async () => {
@@ -27,7 +34,8 @@ describe('graphql - endpoint roles if all services require roles', () => {
     expect(response.data).toEqual({
       errors: [
         expect.objectContaining({
-          message: expect.stringMatching(/^User 'user' is lacking required roles: \[admin,internal-user\]/),
+          // The roles aren't listed, as they are those of all services
+          message: "User 'user' is lacking required roles",
           extensions: expect.objectContaining({ code: '403' })
         })
       ]
