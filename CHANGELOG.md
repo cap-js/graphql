@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Behavior change:** service-level `@requires` and `@restrict`, `internal-user` and `cds.requires.auth.restrict_all_services` apply to GraphQL requests the same way as to OData and REST. Roles are checked for each service queried in an operation. If every service requires roles, requests of users lacking all of them are rejected with status `401` or `403` before the operation is executed.
 - **Behavior change:** GraphiQL is disabled by default in production (`NODE_ENV=production` or a `production`/`prod` profile in `CDS_ENV`, e.g. `CDS_ENV=prod,hybrid`), aligned with the CAP index page. Set `cds.protocols.graphql.graphiql: true` to enable it in production.
 - GraphiQL assets are loaded with exact versions and subresource integrity hashes
 - GraphiQL page is served with a restrictive, nonce-based `Content-Security-Policy`, as well as `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy` and `Cache-Control: no-store` headers
