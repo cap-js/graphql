@@ -17,6 +17,9 @@ describe('graphql - service-level roles', () => {
       schema: generateSchema4({ PublicService: services.PublicService })
     })
     cds.app.use('/graphql-public-schema', cds.middlewares.before, publicOnly.router, cds.middlewares.after)
+    // Replaces the adapter's context value, which has the request and the error formatter
+    const customContext = new GraphQLAdapter({ services, graphiql: false, context: () => ({ custom: true }) })
+    cds.app.use('/graphql-custom-context', cds.middlewares.before, customContext.router, cds.middlewares.after)
   })
 
   const { axios, POST } = cds.test(path.join(__dirname, '../resources/auth'))
@@ -104,6 +107,14 @@ describe('graphql - service-level roles', () => {
 
   test('roles are checked even if a schema is passed in the options', async () => {
     const response = await POST('/graphql-schema-option', { query: booksOf('RequiresService') }, as('user'))
+    expect(response.data).toEqual({
+      data: { RequiresService: null },
+      errors: [expect.objectContaining({ extensions: expect.objectContaining({ code: '403' }) })]
+    })
+  })
+
+  test('roles are checked with a custom context', async () => {
+    const response = await POST('/graphql-custom-context', { query: booksOf('RequiresService') }, as('user'))
     expect(response.data).toEqual({
       data: { RequiresService: null },
       errors: [expect.objectContaining({ extensions: expect.objectContaining({ code: '403' }) })]
