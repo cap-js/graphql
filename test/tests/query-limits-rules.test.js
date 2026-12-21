@@ -2,7 +2,7 @@ describe('graphql - query limits rules', () => {
   const cds = require('@sap/cds')
   // Load @cap-js/graphql plugin to ensure .to.gql and .to.graphql compile targets are registered
   require('../../cds-plugin')
-  const { parse, validate, getIntrospectionQuery, getNamedType, GraphQLError } = require('graphql')
+  const { parse, validate, buildSchema, getIntrospectionQuery, getNamedType, GraphQLError } = require('graphql')
   const {
     DEFAULT_LIMITS,
     resolveLimits,
@@ -14,6 +14,8 @@ describe('graphql - query limits rules', () => {
     maxPageSize,
     fieldDefinition,
     bindPageSizes,
+    bindLimits,
+    limitsOf,
     assertWithinLimits
   } = require('../../lib/queryLimits')
   const enrich = require('../../lib/resolvers/parse/ast/enrich')
@@ -297,25 +299,49 @@ describe('graphql - query limits rules', () => {
       expect(fieldDefinition(queryType, 'AdminService')).toBe(queryType.getFields().AdminService)
     })
 
-    test('lists of the introspection schema are multiplied by their average size in the schema', () => {
+    test('introspection lists of all types count by their average size, of single types by their largest size', () => {
       const types = Object.values(bookshopSchema.getTypeMap())
-      const withFields = types.filter(t => t.getFields && t.getInterfaces)
-      const total = withFields.reduce((sum, t) => sum + Object.keys(t.getFields()).length, 0)
-      const fields = Math.ceil(total / withFields.length)
+      const fieldCounts = types.filter(t => t.getFields && t.getInterfaces).map(t => Object.keys(t.getFields()).length)
+      const average = Math.ceil(fieldCounts.reduce((sum, n) => sum + n, 0) / fieldCounts.length)
+      const maximum = fieldCounts.reduce((max, n) => Math.max(max, n), 0)
       // __schema + types + number of types * (name + fields + average number of fields * name)
-      expect(_cost('{ __schema { types { name fields { name } } } }')).toBe(2 + types.length * (2 + fields))
-      // A single type is not a list
-      expect(_cost('{ __type(name: "AdminService_Books") { fields { name } } }')).toBe(2 + fields)
+      expect(_cost('{ __schema { types { name fields { name } } } }')).toBe(2 + types.length * (2 + average))
+      expect(_cost('{ __type(name: "AdminService_Books") { fields { name } } }')).toBe(2 + maximum)
+      // The types of fields are single types, also below __Schema.types
+      expect(_cost('{ __schema { types { fields { type { fields { name } } } } } }')).toBe(
+        2 + types.length * (1 + average * (2 + maximum))
+      )
     })
 
+    const _nestedFields = levels => `${'fields { type { '.repeat(levels)}name${' } }'.repeat(levels)}`
+
     test('nested introspection lists multiply', () => {
-      const nested = levels =>
-        `{ __schema { types { ${'fields { type { '.repeat(levels)}name${' } }'.repeat(levels)} } } }`
-      // About 5.5 * 10^6 for 6 levels and 1.4 * 10^8 for 8 levels, at a depth of 19
-      expect(validate(bookshopSchema, parse(nested(6)), getValidationRules(DEFAULT_LIMITS))).toEqual([])
-      const errors = validate(bookshopSchema, parse(nested(8)), getValidationRules(DEFAULT_LIMITS))
-      expect(errors).toHaveLength(1)
-      expect(errors[0].message).toMatch(/maximum estimated cost of 100000000 \(found 1\d{8}\)/)
+      const _errors = query => validate(bookshopSchema, parse(query), getValidationRules(DEFAULT_LIMITS))
+      // About 7.7 * 10^7 for 5 levels and 1.2 * 10^9 for 6 levels below all types
+      expect(_errors(`{ __schema { types { ${_nestedFields(5)} } } }`)).toEqual([])
+      expect(_errors(`{ __schema { types { ${_nestedFields(6)} } } }`)).toEqual([
+        expect.objectContaining({
+          message: expect.stringMatching(/maximum estimated cost of 100000000 \(found 1\d{9}\)/)
+        })
+      ])
+      // About 2.4 * 10^7 for 6 levels and 3.7 * 10^8 for 7 levels below a single type
+      expect(_errors(`{ __type(name: "AdminService_Books") { ${_nestedFields(6)} } }`)).toEqual([])
+      expect(_errors(`{ __type(name: "AdminService_Books") { ${_nestedFields(7)} } }`)).toHaveLength(1)
+    })
+
+    test('nested introspection of a type with many fields is rejected', () => {
+      const associations = Array.from({ length: 50 }, (_, i) => `n${i} : Association to Node;`).join(' ')
+      const csn = cds.compile(`@graphql service Graph { entity Node { key ID : Integer; ${associations} } }`)
+      const schema = cds.compile(csn).to.gql({ as: 'object' })
+      const _errors = levels =>
+        validate(
+          schema,
+          parse(`{ __type(name: "Graph_Node") { ${_nestedFields(levels)} } }`),
+          getValidationRules(DEFAULT_LIMITS)
+        )
+      // About 1.4 * 10^7 for 4 levels and 7.0 * 10^8 for 5 levels
+      expect(_errors(4)).toEqual([])
+      expect(_errors(5)).toHaveLength(1)
     })
 
     const _introspectionCost = schema => {
@@ -408,6 +434,16 @@ describe('graphql - query limits rules', () => {
       )
       // AdminService + Books + create + 1000 * (ID + author + books + 1000 * (nodes + title))
       expect(cost).toBe(3 + 1000 * (3 + 1000 * 2))
+    })
+
+    test('other lists outside of connections count once', () => {
+      const schema = buildSchema('type Query { things: [Thing] } type Thing { name: String parts: [Thing] }')
+      const document = parse('{ things { name parts { name } } }')
+      const { cost } = createSelectionSetAnalyzer(() => {}, undefined, { schema })(
+        document.definitions[0].selectionSet,
+        schema.getQueryType()
+      )
+      expect(cost).toBe(4)
     })
 
     test('page size follows cds.env.query.limit', () => {
@@ -606,8 +642,10 @@ describe('graphql - query limits rules', () => {
       const query = `query ($top: Int) ${limitsQueries.nestedToMany(1).replace('books {', 'books(top: $top) {')}`
       expect(validate(bookshopSchema, parse(query), getValidationRules(DEFAULT_LIMITS))).toEqual([])
       let info = fakeInfoObject(parse(query), bookshopSchema, 'Query', { top: 100_000 })
-      expect(() => assertWithinLimits(info)).toThrow(/maximum estimated cost of 100000000 \(found 200002002\)/)
-      expect(() => assertWithinLimits(info)).toThrow(
+      expect(() => assertWithinLimits(info, DEFAULT_LIMITS)).toThrow(
+        /maximum estimated cost of 100000000 \(found 200002002\)/
+      )
+      expect(() => assertWithinLimits(info, DEFAULT_LIMITS)).toThrow(
         expect.objectContaining({ extensions: expect.objectContaining({ code: 'QUERY_LIMIT_COST' }) })
       )
       info = fakeInfoObject(parse(query), bookshopSchema, 'Query', { top: 10 })
@@ -632,7 +670,9 @@ describe('graphql - query limits rules', () => {
       expect(() => assertWithinLimits(info)).not.toThrow()
       // but not for 40 of them, even if checked from a single root field
       info = fakeInfoObject(parse(query(40)), bookshopSchema, 'Query', { top: 2000 })
-      expect(() => assertWithinLimits(info)).toThrow(/maximum estimated cost of 100000000 \(found 160080041\)/)
+      expect(() => assertWithinLimits(info, DEFAULT_LIMITS)).toThrow(
+        /maximum estimated cost of 100000000 \(found 160080041\)/
+      )
     })
 
     test('the operation is analyzed once per execution', () => {
@@ -668,6 +708,17 @@ describe('graphql - query limits rules', () => {
       // Another execution has its own variable values
       assertWithinLimits({ ...info, fieldNodes: [a], variableValues: { ...info.variableValues } })
       expect(lookups).toBe(2 * lookupsOfOneAnalysis)
+    })
+
+    test('cost is only enforced for schemas served by the adapter', async () => {
+      // Schemas generated without the adapter, e.g. via generateSchema4, have no configured limits
+      const info = fakeInfoObject(parse(limitsQueries.nestedToMany(3)), bookshopSchema, 'Query')
+      expect(limitsOf(bookshopSchema)).toEqual({ depth: 20, aliases: 100, fields: 1000 })
+      expect(() => assertWithinLimits(info)).not.toThrow()
+      const csn = await cds.load(models.find(m => m.name === 'bookshop-graphql').files)
+      const servedSchema = cds.compile(csn).to.gql({ as: 'object' })
+      bindLimits(servedSchema, resolveLimits())
+      expect(() => assertWithinLimits({ ...info, schema: servedSchema })).toThrow(/maximum estimated cost of 100000000/)
     })
 
     test('documents within the limits are expanded', () => {
