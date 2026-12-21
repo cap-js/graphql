@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Request body errors other than invalid JSON, for example a body exceeding the size limit, are returned with their own status code, for example 413, instead of 400
 - Unbounded processing time and memory usage for small queries that expand to exponentially many fields through nested fragment spreads
 
 ## Version 0.14.0 - 2025-10-24
