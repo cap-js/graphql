@@ -9,24 +9,44 @@ describe('graphql - service-level roles', () => {
     // With a public service, the endpoint itself isn't restricted, so only the check per service applies
     const services = { PublicService: cds.services.PublicService, RequiresService: cds.services.RequiresService }
     const adapter = new GraphQLAdapter({ services, graphiql: false, schema: generateSchema4(services) })
-    cds.app.use('/graphql-schema-option', cds.middlewares.before, adapter.router, cds.middlewares.after)
+    cds.app.use(
+      '/graphql-schema-option',
+      cds.middlewares.before,
+      adapter.router,
+      cds.middlewares.after.map(h => h.bind(adapter))
+    )
     // Serves the configured schema, which here only has PublicService
     const publicOnly = new GraphQLAdapter({
       services,
       graphiql: false,
       schema: generateSchema4({ PublicService: services.PublicService })
     })
-    cds.app.use('/graphql-public-schema', cds.middlewares.before, publicOnly.router, cds.middlewares.after)
+    cds.app.use(
+      '/graphql-public-schema',
+      cds.middlewares.before,
+      publicOnly.router,
+      cds.middlewares.after.map(h => h.bind(publicOnly))
+    )
     // Serves a configured schema without PublicService, so the endpoint itself is restricted
     const restrictedOnly = new GraphQLAdapter({
       services,
       graphiql: false,
       schema: generateSchema4({ RequiresService: services.RequiresService })
     })
-    cds.app.use('/graphql-restricted-schema', cds.middlewares.before, restrictedOnly.router, cds.middlewares.after)
+    cds.app.use(
+      '/graphql-restricted-schema',
+      cds.middlewares.before,
+      restrictedOnly.router,
+      cds.middlewares.after.map(h => h.bind(restrictedOnly))
+    )
     // Replaces the adapter's context value, which has the request and the error formatter
     const customContext = new GraphQLAdapter({ services, graphiql: false, context: () => ({ custom: true }) })
-    cds.app.use('/graphql-custom-context', cds.middlewares.before, customContext.router, cds.middlewares.after)
+    cds.app.use(
+      '/graphql-custom-context',
+      cds.middlewares.before,
+      customContext.router,
+      cds.middlewares.after.map(h => h.bind(customContext))
+    )
   })
 
   const { axios, POST } = cds.test(path.join(__dirname, '../resources/auth'))
