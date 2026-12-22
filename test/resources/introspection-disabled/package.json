@@ -1,0 +1,28 @@
+{
+  "dependencies": {
+    "@cap-js/graphql": "*"
+  },
+  "devDependencies": {
+    "@cap-js/sqlite": "*"
+  },
+  "cds": {
+    "requires": {
+      "db": {
+        "kind": "sqlite",
+        "impl": "@cap-js/sqlite",
+        "credentials": {
+          "database": ":memory:"
+        }
+      },
+      "auth": {
+        "kind": "mocked",
+        "users": {
+          "admin": { "roles": ["admin"] }
+        }
+      }
+    },
+    "features": {
+      "in_memory_db": true
+    }
+  }
+}

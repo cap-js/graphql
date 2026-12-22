@@ -14,12 +14,15 @@ const collectServicesAndMountAdapter = (srv, options) => {
     })
 
     cds.on('served', () => {
-      options.services = services
-      cds.app.use (options.path, cds.middlewares.before, GraphQLAdapter(options), cds.middlewares.after)
+      const adapter = new GraphQLAdapter({ ...options, services })
+      // Bound like cds.service.protocols.serve() does, so the final error handler uses this adapter's logger and response4
+      cds.app.use (options.path, cds.middlewares.before, adapter.router, cds.middlewares.after.map(h => h.bind(adapter)))
       DEBUG?.('app.use(', options.path, ', ... )')
     })
   }
   services[srv.name] = srv
+  // All services are served on a single endpoint, rather than on a path per service
+  for (const endpoint of srv.endpoints ?? []) if (endpoint.kind === 'graphql') endpoint.path = options.path
 }
 
 module.exports = collectServicesAndMountAdapter

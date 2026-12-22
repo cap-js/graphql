@@ -47,3 +47,8 @@ service AnnotatedWithAtProtocolObjectWithKey {
 service AnnotatedWithAtProtocolObjectWithKeyAndValue {
   entity A as projection on protocols.A;
 }
+
+@protocol: ['odata', 'graphql']
+service AnnotatedWithODataAndGraphQL {
+  entity A as projection on protocols.A;
+}

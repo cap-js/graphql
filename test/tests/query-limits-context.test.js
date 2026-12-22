@@ -11,13 +11,34 @@ describe('graphql - query limits with a custom context', () => {
 
   // graphql-http also accepts a function that returns the context, which cannot be configured via cds.env
   cds.on('served', () => {
-    const adapter = GraphQLAdapter({
+    const adapter = new GraphQLAdapter({
       services: { AdminService: cds.services.AdminService },
       limits: { depth: 30 },
       graphiql: false,
       context: () => ({ custom: true })
     })
-    cds.app.use('/graphql-context-function', cds.middlewares.before, adapter, cds.middlewares.after)
+    cds.app.use(
+      '/graphql-context-function',
+      cds.middlewares.before,
+      adapter.router,
+      cds.middlewares.after.map(h => h.bind(adapter))
+    )
+
+    // The schemas returned by a schema function are checked against the configured limits as well
+    const { generateSchema4 } = require('../../lib/schema')
+    const schema = generateSchema4({ AdminService: cds.services.AdminService })
+    const withSchemaFunction = new GraphQLAdapter({
+      services: { AdminService: cds.services.AdminService },
+      limits: { depth: 30 },
+      graphiql: false,
+      schema: () => schema
+    })
+    cds.app.use(
+      '/graphql-schema-function',
+      cds.middlewares.before,
+      withSchemaFunction.router,
+      cds.middlewares.after.map(h => h.bind(withSchemaFunction))
+    )
   })
 
   const { axios, POST } = cds.test(path.join(__dirname, '../resources/bookshop-graphql'))
@@ -25,7 +46,7 @@ describe('graphql - query limits with a custom context', () => {
   axios.defaults.validateStatus = false
   axios.defaults.headers.Authorization = 'Basic YWxpY2U6'
 
-  describe.each(['/graphql', '/graphql-context-function'])('%s', endpoint => {
+  describe.each(['/graphql', '/graphql-context-function', '/graphql-schema-function'])('%s', endpoint => {
     test('raised limit applies to a query exceeding the default', async () => {
       const response = await POST(endpoint, { query: limitsQueries.nested(25) })
       expect(response.data.errors).toBeUndefined()
