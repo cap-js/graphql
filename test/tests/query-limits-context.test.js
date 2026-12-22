@@ -17,7 +17,12 @@ describe('graphql - query limits with a custom context', () => {
       graphiql: false,
       context: () => ({ custom: true })
     })
-    cds.app.use('/graphql-context-function', cds.middlewares.before, adapter.router, cds.middlewares.after)
+    cds.app.use(
+      '/graphql-context-function',
+      cds.middlewares.before,
+      adapter.router,
+      cds.middlewares.after.map(h => h.bind(adapter))
+    )
 
     // The schemas returned by a schema function are checked against the configured limits as well
     const { generateSchema4 } = require('../../lib/schema')
@@ -28,7 +33,12 @@ describe('graphql - query limits with a custom context', () => {
       graphiql: false,
       schema: () => schema
     })
-    cds.app.use('/graphql-schema-function', cds.middlewares.before, withSchemaFunction.router, cds.middlewares.after)
+    cds.app.use(
+      '/graphql-schema-function',
+      cds.middlewares.before,
+      withSchemaFunction.router,
+      cds.middlewares.after.map(h => h.bind(withSchemaFunction))
+    )
   })
 
   const { axios, POST } = cds.test(path.join(__dirname, '../resources/bookshop-graphql'))

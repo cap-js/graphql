@@ -9,7 +9,7 @@ describe('graphql - endpoint roles with a custom schema', () => {
   cds.on('served', () => {
     const GraphQLAdapter = require('../../lib/GraphQLAdapter')
     const { generateSchema4 } = require('../../lib/schema')
-    const { PublicService, RequiresService } = cds.services
+    const { PublicService, RequiresService, ActionsService } = cds.services
     const restricted = generateSchema4({ RequiresService })
     const public_ = generateSchema4({ PublicService })
     const renamed = schema => {
@@ -29,7 +29,9 @@ describe('graphql - endpoint roles with a custom schema', () => {
       '/public-schema': { services: { RequiresService }, schema: public_ },
       '/public-schema-function': { services: { RequiresService }, schema: () => public_ },
       // Root fields not named after services
-      '/renamed-schema': { services: { RequiresService }, schema: renamed(restricted) }
+      '/renamed-schema': { services: { RequiresService }, schema: renamed(restricted) },
+      // ActionsService has no entities, so it's left out of generated schemas, but it counts for a schema function
+      '/entityless-schema-function': { services: { RequiresService, ActionsService }, schema: () => restricted }
     })
     for (const [endpoint, options] of Object.entries(endpoints)) {
       const adapter = new GraphQLAdapter(options)
@@ -43,22 +45,49 @@ describe('graphql - endpoint roles with a custom schema', () => {
   })
 
   const { axios, POST } = cds
-    .test('serve', 'srv/public.cds', 'srv/restricted.cds')
+    .test('serve', 'srv/public.cds', 'srv/restricted.cds', 'srv/actions.cds')
     .in(path.join(__dirname, '../resources/auth'))
   // Prevent axios from throwing errors for non 2xx status codes
   axios.defaults.validateStatus = false
 
   const introspection = '{ __schema { queryType { fields { name } } } }'
+  const admin = { auth: { username: 'admin', password: '' } }
+  const rootFields = response => response.data.data.__schema.queryType.fields.map(f => f.name)
 
   test.each([
     ['/restricted-schema', 401],
-    ['/restricted-schema-function', 200],
     ['/public-schema', 401],
     ['/public-schema-function', 401],
     ['/renamed-schema', 401]
   ])('%s: anonymous introspection gets %i', async (endpoint, status) => {
     const response = await POST(endpoint, { query: introspection })
     expect(response.status).toBe(status)
+  })
+
+  test.each([
+    ['/restricted-schema-function', ['RequiresService']],
+    ['/entityless-schema-function', ['RequiresService']]
+  ])('%s: anonymous introspection gets the schema', async (endpoint, fields) => {
+    const response = await POST(endpoint, { query: introspection })
+    expect(response.status).toBe(200)
+    expect(response.data.errors).toBeUndefined()
+    expect(rootFields(response)).toEqual(fields)
+  })
+
+  // Users with the roles pass the endpoint check also where all services count
+  test.each([
+    ['/public-schema-function', ['PublicService']],
+    ['/renamed-schema', ['books']]
+  ])('%s: introspection by users with the roles gets the schema', async (endpoint, fields) => {
+    const response = await POST(endpoint, { query: introspection }, admin)
+    expect(response.status).toBe(200)
+    expect(response.data.errors).toBeUndefined()
+    expect(rootFields(response)).toEqual(fields)
+  })
+
+  test('/renamed-schema: users with the roles get data', async () => {
+    const response = await POST('/renamed-schema', { query: '{ books { Books { nodes { title } } } }' }, admin)
+    expect(response.data).toEqual({ data: { books: { Books: { nodes: [{ title: 'Wuthering Heights' }] } } } })
   })
 
   // Passing the endpoint check doesn't grant access, as the root resolvers check the roles of their service
