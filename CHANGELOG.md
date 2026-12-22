@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `srv.endpoints` of services served via GraphQL contain the GraphQL endpoint, for example `/graphql`, instead of a path per service that isn't served. This applies to the paths shown at server startup and on the index page, and to `srv.path` of services that are only served via GraphQL.
 - Errors of GraphQL operations are logged as well if the level of the generic `cds` logger is `warn` or `error`
-- `cds.env.server.keep_error_stack` keeps stack traces in error responses in production, as for OData and REST. The default error formatter adds them as in development.
+- `cds.env.server.keep_error_stack` keeps stack traces of errors of GraphQL operations in production, as for OData and REST. The default error formatter adds them as in development.
 - The configured `errorFormatter` is applied if a custom `context` is configured as well
 - Request body errors other than invalid JSON, for example a body exceeding the size limit, are returned with their own status code, for example 413, instead of 400
 - Unbounded processing time and memory usage for small queries that expand to exponentially many fields through nested fragment spreads

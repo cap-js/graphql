@@ -12,9 +12,11 @@ describe('graphql - error handling in production with keep_error_stack', () => {
   })
 
   beforeEach(() => {
-    console.warn = () => {} // eslint-disable-line no-console
-    console.error = () => {} // eslint-disable-line no-console
+    jest.spyOn(console, 'warn').mockImplementation(() => {})
+    jest.spyOn(console, 'error').mockImplementation(() => {})
   })
+
+  afterEach(() => jest.restoreAllMocks())
 
   const clientError = 'mutation { ValidationErrorsService { A { create(input: { id: 1 }) { id } } } }'
   const serverError = '{ CustomHandlerErrorsService { A { nodes { id } } } }'
