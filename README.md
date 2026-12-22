@@ -88,7 +88,7 @@ if (cds.env.profiles.some(p => p === 'production' || p === 'prod')) Object.assig
 module.exports = cds.server
 ```
 
-The roles are checked by the resolvers of the schema that the adapter generates. If you configure a custom `schema`, its resolvers need to check the roles of the services they access.
+The roles are checked by the resolvers of the schema that the adapter generates. If you configure a custom `schema`, its resolvers need to check the roles of the services they access. For the check before execution, the services among the root fields of a custom `schema` count. If there are none, for example as the fields aren't named after services, or if `schema` is a function, which is only called after the check, all served services count instead.
 
 ## Limitations
 

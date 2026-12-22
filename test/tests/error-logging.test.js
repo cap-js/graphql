@@ -36,12 +36,13 @@ describe('graphql - error logging', () => {
   const levels = {}
 
   beforeEach(() => {
-    console.warn = (...s) => _warn.push(s) // eslint-disable-line no-console
-    console.error = (...s) => _error.push(s) // eslint-disable-line no-console
+    jest.spyOn(console, 'warn').mockImplementation((...s) => _warn.push(s))
+    jest.spyOn(console, 'error').mockImplementation((...s) => _error.push(s))
     for (const id of ['cds', 'graphql']) levels[id] = cds.log(id).level
   })
 
   afterEach(() => {
+    jest.restoreAllMocks()
     _warn = []
     _error = []
     for (const id in levels) cds.log(id, levels[id])

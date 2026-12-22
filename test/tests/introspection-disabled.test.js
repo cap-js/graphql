@@ -1,25 +1,30 @@
-// The configuration documented in the README for hiding the schema from clients
+// The server.js documented in the README for hiding the schema from clients in production
 describe('graphql - introspection and suggestions disabled', () => {
+  process.env.NODE_ENV = 'production'
   const cds = require('@sap/cds')
+  const fs = require('fs')
   const path = require('path')
-  const { NoSchemaIntrospectionCustomRule, validate, execute } = require('graphql')
   const { gql } = require('../util')
 
-  cds.on('loaded', () => {
-    Object.assign(cds.env.protocols.graphql, {
-      validationRules: [NoSchemaIntrospectionCustomRule],
-      validate: (schema, document, rules) => validate(schema, document, rules, { hideSuggestions: true }),
-      execute: args => execute({ ...args, hideSuggestions: true })
-    })
-  })
-
-  const { axios, POST } = cds.test(path.join(__dirname, '../resources/bookshop-graphql'))
+  const project = path.join(__dirname, '../resources/introspection-disabled')
+  const { axios } = cds.test(project)
   // Prevent axios from throwing errors for non 2xx status codes
   axios.defaults.validateStatus = false
+  const POST = (url, data) => axios.post(url, data, { auth: { username: 'admin', password: '' } })
+
+  test('the server.js is the one in the README', () => {
+    const readme = fs.readFileSync(path.join(__dirname, '../../README.md'), 'utf8')
+    const snippet = readme
+      .slice(readme.indexOf('for example in a custom `server.js`'))
+      .match(/```js\r?\n([\s\S]*?)```/)[1]
+    expect(fs.readFileSync(path.join(project, 'server.js'), 'utf8')).toBe(snippet)
+  })
 
   beforeEach(() => {
-    console.error = () => {} // eslint-disable-line no-console
+    jest.spyOn(console, 'error').mockImplementation(() => {})
   })
+
+  afterEach(() => jest.restoreAllMocks())
 
   test('introspection queries are rejected', async () => {
     const response = await POST('/graphql', { query: '{ __schema { types { name } } }' })
@@ -91,7 +96,7 @@ describe('graphql - introspection and suggestions disabled', () => {
     const response = await POST('/graphql', {
       query: gql`
         {
-          CatalogService {
+          AdminService {
             Books {
               nodes {
                 ID
@@ -102,6 +107,6 @@ describe('graphql - introspection and suggestions disabled', () => {
       `
     })
     expect(response.data.errors).toBeUndefined()
-    expect(response.data.data.CatalogService.Books.nodes.length).toBeGreaterThan(0)
+    expect(response.data.data.AdminService.Books.nodes.length).toBeGreaterThan(0)
   })
 })

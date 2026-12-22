@@ -21,6 +21,22 @@ describe('graphql - adapter', () => {
     expect(() => new GraphQLAdapter({ ...options(), schema: () => schema })).not.toThrow()
   })
 
+  test('localizes errors in a given locale, else the one of the request', () => {
+    const adapter = new GraphQLAdapter(options())
+    const { messages } = cds.i18n
+    expect(messages.at('ASSERT_MANDATORY', 'de')).not.toBe(messages.at('ASSERT_MANDATORY', 'en'))
+    const error = () => Object.assign(new Error('ASSERT_MANDATORY'), { status: 400 })
+    // As serialized for responses, since @sap/cds 9 localizes the messages in toJSON
+    const message = err => (err.toJSON ? err.toJSON() : err).message
+    cds.context = { locale: 'en' }
+    try {
+      expect(message(adapter.localized(error(), 'de'))).toBe(messages.at('ASSERT_MANDATORY', 'de'))
+      expect(message(adapter.localized(error()))).toBe(messages.at('ASSERT_MANDATORY', 'en'))
+    } finally {
+      cds.context = undefined
+    }
+  })
+
   describe('error middleware', () => {
     const passedOn = err => {
       let result
